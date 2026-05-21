@@ -244,6 +244,19 @@ describe('BaileysSession', () => {
       expect(session.getStatusMessage()).toBe('Sesión cerrada por WhatsApp');
     });
 
+    it('terminal (401): does not throw when auth cleanup fails', async () => {
+      mockExistsSync.mockReturnValue(true);
+      mockRmSync.mockImplementation(() => {
+        throw new Error('EBUSY');
+      });
+      await session.connect();
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      expect(() => emitClose(401)).not.toThrow();
+      expect(session.getDashboardStatus()).toBe('idle');
+      expect(session.getStatusMessage()).toBe('Sesión cerrada por WhatsApp');
+    });
+
     it('terminal (500): deletes auth, sets idle', async () => {
       mockExistsSync.mockReturnValue(true);
       await session.connect();

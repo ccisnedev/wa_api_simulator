@@ -180,6 +180,17 @@ export class BaileysSession {
     this.handleConnectionUpdate(update);
   }
 
+  private clearAuthDirectory(): void {
+    try {
+      rmSync(this.config.authDir, { recursive: true, force: true });
+    } catch (error) {
+      this.appLogger.warn(
+        { error, authDir: this.config.authDir },
+        'Failed to clear auth directory after terminal disconnect',
+      );
+    }
+  }
+
   // ── Private ──
 
   private handleConnectionUpdate(update: Partial<ConnectionState>): void {
@@ -218,7 +229,7 @@ export class BaileysSession {
         this.qrCode = undefined;
       } else if (statusCode === 401 || statusCode === 500) {
         // Terminal — session invalidated by WhatsApp
-        rmSync(this.config.authDir, { recursive: true, force: true });
+        this.clearAuthDirectory();
         this.dashboardState = 'idle';
         this.statusMessage = 'Sesión cerrada por WhatsApp';
         this.isPairing = false;

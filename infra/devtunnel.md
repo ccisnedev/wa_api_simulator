@@ -41,8 +41,20 @@ devtunnel show wa-api-callback
 devtunnel delete wa-api-callback
 ```
 
+## Configuración actual
+
+| Variable | Valor |
+|---|---|
+| Tunnel name | `wa-api-callback` |
+| Cluster | `brs` |
+| URL | `https://1dc17r35-8080.brs.devtunnels.ms/` |
+| Webhook path | `/api/v1/webhook/whatsapp` |
+| Full CALLBACK_URL | `https://1dc17r35-8080.brs.devtunnels.ms/api/v1/webhook/whatsapp` |
+| Expira | ~30 días de inactividad |
+
 ## Notas
 
 - El tunnel expira a los 30 días de inactividad. Recrear con los mismos comandos.
 - El puerto 8080 debe coincidir con el puerto donde help_api escucha localmente.
 - Temporal — cuando help_api esté en la nube, se reemplaza por `https://help-api.cacsi.dev/...`
+- La CALLBACK_URL en `wa_api/.env.production.s1` debe apuntar a la URL completa del tunnel + webhook path.

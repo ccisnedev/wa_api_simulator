@@ -88,7 +88,7 @@ services:
       context: .
       dockerfile: infra/Dockerfile
     container_name: $($names.Container)
-    restart: always
+    restart: on-failure:3
     env_file: .env.production
     volumes:
       - ./auth_info_baileys:/app/auth_info_baileys
