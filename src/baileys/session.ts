@@ -6,7 +6,8 @@ import makeWASocket, {
 } from '@whiskeysockets/baileys';
 import type { WASocket, BaileysEventMap, ConnectionState } from '@whiskeysockets/baileys';
 import type { Boom } from '@hapi/boom';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
+import path from 'node:path';
 import pino from 'pino';
 import type { SessionStatusProvider } from '../routes/health.route.js';
 import type { MessageSender } from '../routes/messages.route.js';
@@ -106,12 +107,12 @@ export class BaileysSession {
       this.sock.ev.removeAllListeners('messages.upsert');
       if (clearAuth) {
         try { await this.sock.logout(); } catch { /* already disconnected */ }
-        // Remove auth folder so next connect() generates a fresh QR
-        const { rmSync } = await import('node:fs');
-        try { rmSync(this.config.authDir, { recursive: true, force: true }); } catch { /* ignore */ }
       } else {
         try { await this.sock.end(undefined); } catch { /* ignore */ }
       }
+    }
+    if (clearAuth) {
+      this.clearAuthDirectory();
     }
     this.sock = null;
     this.connected = false;
@@ -181,8 +182,14 @@ export class BaileysSession {
   }
 
   private clearAuthDirectory(): void {
+    if (!existsSync(this.config.authDir)) {
+      return;
+    }
+
     try {
-      rmSync(this.config.authDir, { recursive: true, force: true });
+      for (const entry of readdirSync(this.config.authDir)) {
+        rmSync(path.join(this.config.authDir, entry), { recursive: true, force: true });
+      }
     } catch (error) {
       this.appLogger.warn(
         { error, authDir: this.config.authDir },

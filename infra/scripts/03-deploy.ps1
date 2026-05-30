@@ -90,6 +90,8 @@ services:
     container_name: $($names.Container)
     restart: on-failure:3
     env_file: .env.production
+    ports:
+      - "$($names.Port):$($names.Port)"
     volumes:
       - ./auth_info_baileys:/app/auth_info_baileys
       - ./media:/app/media

@@ -33,4 +33,5 @@ Write-Host ''
 gcloud compute ssh "${SshUser}@${VmName}" `
   --project $GcpProject `
   --zone $GcpZone `
-  -- -L ${port}:localhost:${port} -N
+  --ssh-flag="-L ${port}:localhost:${port}" `
+  --ssh-flag='-N'
