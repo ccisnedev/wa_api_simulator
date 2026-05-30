@@ -96,6 +96,7 @@
 
     <div class="actions">
       <button id="btn-logout" class="btn btn-danger" style="display:none;" onclick="doLogout()">Cerrar sesión</button>
+      <button id="btn-cancel-pairing" class="btn btn-danger" style="display:none;" onclick="doCancelPairing()">Cancelar</button>
       <button id="btn-link" class="btn btn-primary" style="display:none;" onclick="doReconnect()">Vincular dispositivo</button>
       <button id="btn-reload-qr" class="btn btn-primary" style="display:none;" onclick="doReconnect()">Recargar QR</button>
       <button id="btn-use-here" class="btn btn-primary" style="display:none;" onclick="doReconnect()">Usar aquí</button>
@@ -110,6 +111,7 @@
     const qrImage = document.getElementById('qr-image');
     const spinnerContainer = document.getElementById('spinner-container');
     const btnLogout = document.getElementById('btn-logout');
+    const btnCancelPairing = document.getElementById('btn-cancel-pairing');
     const btnLink = document.getElementById('btn-link');
     const btnReloadQr = document.getElementById('btn-reload-qr');
     const btnUseHere = document.getElementById('btn-use-here');
@@ -132,6 +134,7 @@
       qrContainer.style.display = 'none';
       spinnerContainer.style.display = 'none';
       btnLogout.style.display = 'none';
+      btnCancelPairing.style.display = 'none';
       btnLink.style.display = 'none';
       btnReloadQr.style.display = 'none';
       btnUseHere.style.display = 'none';
@@ -160,6 +163,7 @@
         case 'pairing_qr':
           badge.classList.add('status-connecting');
           badge.textContent = 'vinculando';
+          btnCancelPairing.style.display = 'inline-block';
           if (data.qrDataUrl && data.qr !== currentQR) {
             currentQR = data.qr;
             qrImage.src = data.qrDataUrl;
@@ -181,6 +185,7 @@
           badge.classList.add('status-connecting');
           badge.textContent = 'conectando';
           spinnerContainer.style.display = 'block';
+          btnCancelPairing.style.display = 'inline-block';
           showStatusMessage(data.statusMessage || 'Conectando a WhatsApp…');
           break;
 
@@ -227,14 +232,26 @@
 
     async function doReconnect() {
       btnLink.disabled = true;
+      btnCancelPairing.disabled = true;
       btnReloadQr.disabled = true;
       btnUseHere.disabled = true;
       try {
         await fetch('/api/session/reconnect', { method: 'POST' });
       } finally {
         btnLink.disabled = false;
+        btnCancelPairing.disabled = false;
         btnReloadQr.disabled = false;
         btnUseHere.disabled = false;
+        pollStatus();
+      }
+    }
+
+    async function doCancelPairing() {
+      btnCancelPairing.disabled = true;
+      try {
+        await fetch('/api/session/logout', { method: 'POST' });
+      } finally {
+        btnCancelPairing.disabled = false;
         pollStatus();
       }
     }

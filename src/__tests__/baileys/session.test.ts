@@ -3,13 +3,15 @@ import { EventEmitter } from 'node:events';
 import { BaileysSession } from '../../baileys/session.js';
 import type { LidResolver } from '../../baileys/jid-resolver.js';
 
-const { mockExistsSync, mockRmSync } = vi.hoisted(() => ({
+const { mockExistsSync, mockReaddirSync, mockRmSync } = vi.hoisted(() => ({
   mockExistsSync: vi.fn(() => false),
+  mockReaddirSync: vi.fn(() => []),
   mockRmSync: vi.fn(),
 }));
 
 vi.mock('node:fs', () => ({
   existsSync: mockExistsSync,
+  readdirSync: mockReaddirSync,
   rmSync: mockRmSync,
 }));
 
@@ -73,6 +75,7 @@ describe('BaileysSession', () => {
 
   beforeEach(() => {
     mockExistsSync.mockReset().mockReturnValue(false);
+    mockReaddirSync.mockReset().mockReturnValue([]);
     mockRmSync.mockReset();
     session = new BaileysSession({
       authDir: './test_auth',
@@ -234,18 +237,21 @@ describe('BaileysSession', () => {
 
     it('terminal (401): deletes auth, sets idle', async () => {
       mockExistsSync.mockReturnValue(true);
+      mockReaddirSync.mockReturnValue(['creds.json', 'session-1']);
       await session.connect();
       await new Promise(resolve => setTimeout(resolve, 50));
 
       emitClose(401);
 
-      expect(mockRmSync).toHaveBeenCalledWith('./test_auth', { recursive: true, force: true });
+      expect(mockRmSync).toHaveBeenCalledWith(expect.stringMatching(/[\\/]creds\.json$/), { recursive: true, force: true });
+      expect(mockRmSync).toHaveBeenCalledWith(expect.stringMatching(/[\\/]session-1$/), { recursive: true, force: true });
       expect(session.getDashboardStatus()).toBe('idle');
       expect(session.getStatusMessage()).toBe('Sesión cerrada por WhatsApp');
     });
 
     it('terminal (401): does not throw when auth cleanup fails', async () => {
       mockExistsSync.mockReturnValue(true);
+      mockReaddirSync.mockReturnValue(['creds.json']);
       mockRmSync.mockImplementation(() => {
         throw new Error('EBUSY');
       });
@@ -259,14 +265,25 @@ describe('BaileysSession', () => {
 
     it('terminal (500): deletes auth, sets idle', async () => {
       mockExistsSync.mockReturnValue(true);
+      mockReaddirSync.mockReturnValue(['creds.json']);
       await session.connect();
       await new Promise(resolve => setTimeout(resolve, 50));
 
       emitClose(500);
 
-      expect(mockRmSync).toHaveBeenCalledWith('./test_auth', { recursive: true, force: true });
+      expect(mockRmSync).toHaveBeenCalledWith(expect.stringMatching(/[\\/]creds\.json$/), { recursive: true, force: true });
       expect(session.getDashboardStatus()).toBe('idle');
       expect(session.getStatusMessage()).toBe('Sesión cerrada por WhatsApp');
+    });
+
+    it('disconnect(true): clears auth even when socket is idle', async () => {
+      mockExistsSync.mockReturnValue(true);
+      mockReaddirSync.mockReturnValue(['creds.json']);
+
+      await session.disconnect(true);
+
+      expect(mockRmSync).toHaveBeenCalledWith(expect.stringMatching(/[\\/]creds\.json$/), { recursive: true, force: true });
+      expect(session.getDashboardStatus()).toBe('idle');
     });
 
     it('conflict (440): sets replaced', async () => {
