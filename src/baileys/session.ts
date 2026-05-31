@@ -165,9 +165,26 @@ export class BaileysSession {
   asMessageSender(): MessageSender {
     return {
       sendTextMessage: async (phoneNumber: string, text: string) => {
-        if (!this.sock) throw new Error('Session not connected');
+        if (!this.sock || !this.connected) {
+          throw new Error('Session not connected');
+        }
+
         const jid = `${phoneNumber}@s.whatsapp.net`;
-        await this.sock.sendMessage(jid, { text });
+        try {
+          await this.sock.sendMessage(jid, { text });
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            /session not connected|connection closed|stream errored/i.test(
+              error.message,
+            )
+          ) {
+            this.connected = false;
+            throw new Error('Session not connected');
+          }
+
+          throw error;
+        }
       },
     };
   }

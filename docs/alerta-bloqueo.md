@@ -9,6 +9,8 @@
 
 WhatsApp detecta comportamiento automatizado y bloquea temporalmente la cuenta vinculada. El bloqueo se manifiesta como un `statusCode=401` persistente con `error=Connection Failure` en los logs de Baileys. La sesión queda invalidada y requiere re-escaneo de QR una vez que el bloqueo se levante.
 
+> No confundir con `statusCode=401 error=Stream Errored (conflict)`: ese caso corresponde a un **conflicto de sesión** (otro dispositivo tomó la cuenta) y está documentado en [docs/alerta-conflicto-sesion.md](docs/alerta-conflicto-sesion.md).
+
 ---
 
 ## Síntomas

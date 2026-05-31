@@ -150,6 +150,7 @@ El dashboard hace polling cada 2 segundos al endpoint `/api/session/status`.
 | QR no aparece en dashboard | Verificar que el servidor está corriendo. Revisar logs por errores de Baileys. |
 | Sesión se desconecta frecuentemente | Normal en WhatsApp Web. El simulador reconecta automáticamente (máx 5 intentos con backoff). |
 | Error `131026` al enviar mensaje | La ventana de 24h expiró. El usuario debe enviar un mensaje primero, o usar un template. |
+| `503` al enviar mensaje + `/health` desconectado | La sesión fue invalidada o reemplazada. Re-vincular por QR. Ver [docs/alerta-conflicto-sesion.md](docs/alerta-conflicto-sesion.md). |
 | `401 Unauthorized` en endpoints | Verificar que el header `Authorization: Bearer {ACCESS_TOKEN}` es correcto. |
 | Media no se descarga | Verificar permisos de escritura en `MEDIA_DIR`. |
 | `statusCode=401` + container en loop | **Bloqueo temporal de WhatsApp.** Ver [docs/alerta-bloqueo.md](docs/alerta-bloqueo.md). |

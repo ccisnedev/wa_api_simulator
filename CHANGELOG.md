@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] — 2026-05-30
+
+### Fixed
+- `POST /:phoneNumberId/messages` no longer crashes the process when the WhatsApp
+  session is disconnected — returns `503` (code 131000) instead of throwing an
+  unhandled `Session not connected` error that killed Node and tombstoned the
+  container (root cause of the s1 502 outage)
+- `BaileysSession.asMessageSender()` guards on `connected` and translates Baileys
+  send failures (session not connected / connection closed / stream errored) into
+  a clean `Session not connected` error
+
+### Added
+- Process-level safety net (`uncaughtException` / `unhandledRejection` handlers)
+  so no future unhandled error can kill the simulator process
+
+### Changed
+- Container restart policy changed from `on-failure:3` to `unless-stopped` so a
+  crashed simulator is always brought back up instead of staying dead after 3 retries
+
 ## [0.2.0] — 2026-04-25
 
 ### Added

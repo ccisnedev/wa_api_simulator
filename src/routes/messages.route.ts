@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { createAuthTokenMiddleware } from '../middleware/auth-token.js';
 import { resolveTemplate, findTemplate } from '../templates/templates.js';
@@ -15,6 +16,62 @@ export interface MessageSender {
 /** Generates a simulator message ID in Meta's wamid format. */
 function generateWamid(): string {
   return `wamid.sim_${randomUUID()}`;
+}
+
+function isSessionUnavailable(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+
+  return /session not connected|connection closed|stream errored/i.test(
+    error.message,
+  );
+}
+
+function sendSessionUnavailable(res: Response): void {
+  res.status(503).json({
+    error: {
+      message: 'WhatsApp session not connected',
+      type: 'OAuthException',
+      code: 131000,
+      error_data: {
+        messaging_product: 'whatsapp',
+        details: 'Reconnect the simulator session via /dashboard before retrying.',
+      },
+      fbtrace_id: `sim_${randomUUID()}`,
+    },
+  });
+}
+
+function sendDispatchFailure(res: Response): void {
+  res.status(500).json({
+    error: {
+      message: 'Failed to dispatch WhatsApp message',
+      type: 'SimulatorException',
+      code: 500000,
+      fbtrace_id: `sim_${randomUUID()}`,
+    },
+  });
+}
+
+async function dispatchMessage(
+  res: Response,
+  sender: MessageSender,
+  phoneNumber: string,
+  text: string,
+): Promise<boolean> {
+  try {
+    await sender.sendTextMessage(phoneNumber, text);
+    return true;
+  } catch (error) {
+    if (isSessionUnavailable(error)) {
+      sendSessionUnavailable(res);
+      return false;
+    }
+
+    sendDispatchFailure(res);
+    return false;
+  }
 }
 
 /**
@@ -53,7 +110,9 @@ export function createMessagesRouter(
       }
 
       const messageBody = text?.body ?? '';
-      await sender.sendTextMessage(to, messageBody);
+      if (!await dispatchMessage(res, sender, to, messageBody)) {
+        return;
+      }
 
       const wamid = generateWamid();
       res.json({
@@ -86,7 +145,9 @@ export function createMessagesRouter(
       const params = bodyComponent?.parameters?.map((p: any) => p.text) ?? [];
 
       const resolvedText = resolveTemplate(templateName, params);
-      await sender.sendTextMessage(to, resolvedText);
+      if (!await dispatchMessage(res, sender, to, resolvedText)) {
+        return;
+      }
 
       const wamid = generateWamid();
       res.json({
