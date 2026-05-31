@@ -88,7 +88,7 @@ services:
       context: .
       dockerfile: infra/Dockerfile
     container_name: $($names.Container)
-    restart: on-failure:3
+    restart: unless-stopped
     env_file: .env.production
     ports:
       - "$($names.Port):$($names.Port)"

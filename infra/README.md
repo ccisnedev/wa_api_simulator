@@ -116,7 +116,7 @@ Sube `auth_info_baileys/` de ese sim a `gs://wa-sim-vm-backups/`.
 ```powershell
 gcloud compute ssh ccisnedev@wa-sim-vm `
   --project wa-api-simulator `
-  --zone us-central1-a `
+  --zone us-central1-b `
   --command "docker logs wa-api-s1 --tail 100 -f"
 ```
 
@@ -125,7 +125,7 @@ gcloud compute ssh ccisnedev@wa-sim-vm `
 ```powershell
 gcloud compute ssh ccisnedev@wa-sim-vm `
   --project wa-api-simulator `
-  --zone us-central1-a `
+  --zone us-central1-b `
   --command "cd /opt/wa-api/s1 && docker compose restart"
 ```
 

@@ -11,6 +11,20 @@ import pino from 'pino';
 
 const logger = pino({ transport: { target: 'pino-pretty' } });
 
+// ── 0. Process-level safety net ──
+// A single unhandled error must NEVER kill the process: if it did, the
+// container would die and (after exhausting Docker's restart budget) leave
+// the simulator permanently down, returning 502 to callers. We log and keep
+// running so /health and /messages stay responsive (the latter returns 503
+// while the WhatsApp session is unavailable).
+process.on('uncaughtException', (err) => {
+  logger.error(err, 'Uncaught exception — process kept alive');
+});
+
+process.on('unhandledRejection', (reason) => {
+  logger.error({ reason }, 'Unhandled promise rejection — process kept alive');
+});
+
 // ── 1. Load configuration ──
 const config = loadConfig();
 logger.info('Config loaded — port=%d phone=%s', config.port, config.phoneNumber);

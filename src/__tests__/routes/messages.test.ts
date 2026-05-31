@@ -148,4 +148,30 @@ describe('POST /:phoneNumberId/messages', () => {
 
     expect(status).toBe(401);
   });
+
+  it('returns 503 instead of crashing when the session is disconnected', async () => {
+    sender = {
+      sendTextMessage: vi.fn(async () => {
+        throw new Error('Session not connected');
+      }),
+    };
+
+    const app = buildApp();
+    const { status, body } = await injectPost(app, '/sim_pnid_001/messages', {
+      messaging_product: 'whatsapp',
+      to: '51999000001',
+      type: 'template',
+      template: {
+        name: 'reopen_conversation',
+        language: { code: 'es' },
+        components: [
+          { type: 'body', parameters: [{ type: 'text', text: 'Cristian' }] },
+        ],
+      },
+    }, TOKEN);
+
+    expect(status).toBe(503);
+    expect(body.error.message).toBe('WhatsApp session not connected');
+    expect(sender.sendTextMessage).toHaveBeenCalledOnce();
+  });
 });
