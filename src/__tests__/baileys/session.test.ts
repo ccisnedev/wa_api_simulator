@@ -77,6 +77,10 @@ describe('BaileysSession', () => {
     mockExistsSync.mockReset().mockReturnValue(false);
     mockReaddirSync.mockReset().mockReturnValue([]);
     mockRmSync.mockReset();
+    mockLidMapping.getPNForLID.mockReset().mockResolvedValue(null);
+    mockLidMapping.getLIDForPN.mockReset().mockResolvedValue(null);
+    mockLidMapping.getLIDsForPNs.mockReset().mockResolvedValue(null);
+    mockLidMapping.storeLIDPNMappings.mockReset();
     session = new BaileysSession({
       authDir: './test_auth',
       onInboundMessage: vi.fn(),
@@ -182,6 +186,58 @@ describe('BaileysSession', () => {
       expect.objectContaining({ key: expect.objectContaining({ id: 'test2' }) }),
       null,
     );
+  });
+
+  it('uses the LID mapping for outbound messages when available', async () => {
+    await session.connect();
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    mockLidMapping.getLIDForPN.mockResolvedValueOnce('48915483205670@lid');
+
+    const sender = session.asMessageSender();
+    await sender.sendTextMessage('51903429745', 'hola');
+
+    const sock = session.socket() as any;
+    expect(mockLidMapping.getLIDForPN).toHaveBeenCalledWith('51903429745@s.whatsapp.net');
+    expect(sock.sendMessage).toHaveBeenCalledWith('48915483205670@lid', { text: 'hola' });
+  });
+
+  it('forwards message updates to onStatusUpdate', async () => {
+    const onStatusUpdate = vi.fn();
+    const sessionWithSpy = new BaileysSession({
+      authDir: './test_auth',
+      onInboundMessage: vi.fn(),
+      onStatusUpdate,
+    });
+
+    await sessionWithSpy.connect();
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    const updates = [
+      { key: { remoteJid: '51999000001@s.whatsapp.net', fromMe: true, id: 'msg-1' }, update: { status: 2 } },
+    ];
+    (sessionWithSpy.socket() as any).ev.emit('messages.update', updates);
+
+    expect(onStatusUpdate).toHaveBeenCalledWith({ type: 'messages.update', updates });
+  });
+
+  it('forwards message receipt updates to onStatusUpdate', async () => {
+    const onStatusUpdate = vi.fn();
+    const sessionWithSpy = new BaileysSession({
+      authDir: './test_auth',
+      onInboundMessage: vi.fn(),
+      onStatusUpdate,
+    });
+
+    await sessionWithSpy.connect();
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    const receipts = [
+      { key: { remoteJid: '51999000001@s.whatsapp.net', fromMe: true, id: 'msg-2' }, receipt: { userJid: '51903429745@s.whatsapp.net' } },
+    ];
+    (sessionWithSpy.socket() as any).ev.emit('message-receipt.update', receipts);
+
+    expect(onStatusUpdate).toHaveBeenCalledWith({ type: 'message-receipt.update', receipts });
   });
 
   // ── hasCredentials ──
