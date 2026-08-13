@@ -19,6 +19,10 @@ export interface BaileysSessionConfig {
   onStatusUpdate: (update: any) => void;
 }
 
+interface OutboundLidResolver {
+  getLIDForPN(pn: string): Promise<string | null>;
+}
+
 const MAX_RECONNECT_ATTEMPTS = 5;
 
 /**
@@ -54,6 +58,8 @@ export class BaileysSession {
         this.sock.ev.removeAllListeners('connection.update');
         this.sock.ev.removeAllListeners('creds.update');
         this.sock.ev.removeAllListeners('messages.upsert');
+        this.sock.ev.removeAllListeners('messages.update');
+        this.sock.ev.removeAllListeners('message-receipt.update');
         await this.sock.end(undefined);
       } catch { /* ignore */ }
       this.sock = null;
@@ -97,6 +103,19 @@ export class BaileysSession {
         this.config.onInboundMessage(msg, lidResolver);
       }
     });
+
+    this.sock.ev.on('messages.update', (updates: BaileysEventMap['messages.update']) => {
+      this.config.onStatusUpdate({ type: 'messages.update', updates });
+      for (const update of updates) {
+        this.appLogger.info({ key: update.key, update: update.update }, 'Message update received');
+        this.logPotentialRestriction(update);
+      }
+    });
+
+    this.sock.ev.on('message-receipt.update', (receipts: BaileysEventMap['message-receipt.update']) => {
+      this.config.onStatusUpdate({ type: 'message-receipt.update', receipts });
+      this.appLogger.info({ receipts }, 'Message receipt update received');
+    });
   }
 
   /** Closes the session. If clearAuth is true, deletes stored credentials. */
@@ -105,6 +124,8 @@ export class BaileysSession {
       this.sock.ev.removeAllListeners('connection.update');
       this.sock.ev.removeAllListeners('creds.update');
       this.sock.ev.removeAllListeners('messages.upsert');
+      this.sock.ev.removeAllListeners('messages.update');
+      this.sock.ev.removeAllListeners('message-receipt.update');
       if (clearAuth) {
         try { await this.sock.logout(); } catch { /* already disconnected */ }
       } else {
@@ -169,9 +190,14 @@ export class BaileysSession {
           throw new Error('Session not connected');
         }
 
-        const jid = `${phoneNumber}@s.whatsapp.net`;
+        const jid = await this.resolveOutboundJid(phoneNumber);
         try {
-          await this.sock.sendMessage(jid, { text });
+          this.appLogger.info({ phoneNumber, jid }, 'Dispatching outbound WhatsApp message');
+          const result = await this.sock.sendMessage(jid, { text });
+          this.appLogger.info(
+            { phoneNumber, jid, messageId: result?.key?.id },
+            'Outbound WhatsApp message accepted by Baileys',
+          );
         } catch (error) {
           if (
             error instanceof Error &&
@@ -213,6 +239,49 @@ export class BaileysSession {
         'Failed to clear auth directory after terminal disconnect',
       );
     }
+  }
+
+  private currentLidResolver(): OutboundLidResolver | null {
+    const lidMapping = (this.sock as any)?.signalRepository?.lidMapping;
+    if (!lidMapping?.getLIDForPN) {
+      return null;
+    }
+
+    return lidMapping as OutboundLidResolver;
+  }
+
+  private async resolveOutboundJid(phoneNumber: string): Promise<string> {
+    const pnJid = `${phoneNumber}@s.whatsapp.net`;
+    const lidResolver = this.currentLidResolver();
+
+    if (!lidResolver) {
+      return pnJid;
+    }
+
+    try {
+      const lidJid = await lidResolver.getLIDForPN(pnJid);
+      if (lidJid) {
+        this.appLogger.info({ phoneNumber, pnJid, lidJid }, 'Resolved outbound recipient to LID');
+        return lidJid;
+      }
+    } catch (error) {
+      this.appLogger.warn({ error, phoneNumber, pnJid }, 'Failed to resolve outbound LID, falling back to PN');
+    }
+
+    return pnJid;
+  }
+
+  private logPotentialRestriction(update: BaileysEventMap['messages.update'][number]): void {
+    const stubParameters = ((update as any)?.update?.messageStubParameters ?? []) as unknown[];
+    const has463Signal = stubParameters.some(value => String(value).includes('463'));
+    if (!has463Signal) {
+      return;
+    }
+
+    this.appLogger.warn(
+      { key: update.key, stubParameters },
+      'Potential WhatsApp reach-out restriction detected (463)',
+    );
   }
 
   // ── Private ──
