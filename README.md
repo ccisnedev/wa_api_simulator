@@ -6,15 +6,39 @@
 
 ## Descripción
 
-El simulador expone endpoints **100% compatibles** con la API de Meta para WhatsApp Business. Cualquier aplicación que consuma la Cloud API de Meta puede usar este simulador sin modificaciones. La migración a producción solo requiere cambiar la URL base y registrar el webhook en Meta Dashboard.
+El simulador expone endpoints compatibles con la API de Meta para WhatsApp Business y toma la paridad de contrato como objetivo de diseño. Cualquier aplicación que consuma la Cloud API de Meta debe poder usar este simulador sin cambios en su integración principal. La migración objetivo es pasar a Meta real con cambios mínimos de configuración, no con reescritura de flujos.
+
+## Objetivo de diseño
+
+El objetivo del simulador es **paridad de contrato** con la WhatsApp Cloud API de Meta.
+
+- Una aplicación cliente debe poder integrarse aquí primero y luego migrar a Meta con el menor cambio posible.
+- La migración objetivo es: cambiar la URL base y registrar el webhook en Meta Dashboard.
+- La superficie pública del producto son los endpoints **Meta-compatible**.
+- Los endpoints `/health`, `/dashboard` y `/api/session/*` existen solo como plano administrativo del simulador.
+- La prioridad de diseño es **fidelidad de contrato** por encima de amplitud funcional: rutas, auth, payloads, códigos de error, webhooks y semántica observable importan más que agregar features generales de WhatsApp.
+
+En otras palabras: esto no busca ser un gateway genérico de automatización de WhatsApp. Busca ser un paso previo real a la integración con Meta.
+
+Referencias de diseño:
+- Spec ejecutable: [docs/spec/HELP_whatsapp_simulator_spec.md](docs/spec/HELP_whatsapp_simulator_spec.md)
+- Checklist operativa: [docs/meta-compatibility-checklist.md](docs/meta-compatibility-checklist.md)
+- Roadmap de producto: [docs/roadmap.md](docs/roadmap.md)
+
+El roadmap del proyecto está gobernado por una regla simple: si una decisión no
+acerca al simulador al escenario donde migrar a Meta implica cambiar
+configuración en lugar de reescribir flujos, entonces no está alineada con el
+objetivo principal del producto.
 
 Funcionalidades principales:
 - Envío/recepción de mensajes vía Baileys (WhatsApp Web)
+- Resolución outbound PN → LID cuando el mapping está disponible
 - Webhooks con firma HMAC-SHA256 idénticos a los de Meta
 - Validación de ventana de 24 horas (error code `131026`)
 - Templates hardcodeados con resolución de parámetros
 - Descarga eager de media + endpoints de acceso
 - Dashboard web para gestión de sesión (QR, estado, logout)
+- Logs de updates y receipts para depurar entrega saliente
 
 ---
 
@@ -64,6 +88,8 @@ npm run dev
 
 ### Meta-compatible
 
+Estos son los endpoints que definen el contrato público del simulador y deben mantenerse alineados con Meta.
+
 | Método | Ruta | Descripción |
 |---|---|---|
 | `POST` | `/{phone-number-id}/messages` | Enviar mensaje (text, template) |
@@ -73,6 +99,8 @@ npm run dev
 | `GET` | `/webhook` | Verificación hub.challenge |
 
 ### Internos (simulador)
+
+Estos endpoints no forman parte de la compatibilidad con Meta. Existen para operar, diagnosticar y re-vincular el simulador durante desarrollo o despliegue.
 
 | Método | Ruta | Descripción |
 |---|---|---|
@@ -154,6 +182,19 @@ El dashboard hace polling cada 2 segundos al endpoint `/api/session/status`.
 | `401 Unauthorized` en endpoints | Verificar que el header `Authorization: Bearer {ACCESS_TOKEN}` es correcto. |
 | Media no se descarga | Verificar permisos de escritura en `MEDIA_DIR`. |
 | `statusCode=401` + container en loop | **Bloqueo temporal de WhatsApp.** Ver [docs/alerta-bloqueo.md](docs/alerta-bloqueo.md). |
+
+---
+
+## Criterio de aceptación
+
+El simulador cumple su objetivo cuando una aplicación cliente puede usar los endpoints Meta-compatible y luego apuntar a Meta real con cambios mínimos, idealmente solo:
+
+1. Cambiar la URL base.
+2. Registrar el webhook en Meta Dashboard.
+3. Mantener el mismo manejo de auth, payloads, errores y webhooks.
+
+Usa [docs/meta-compatibility-checklist.md](docs/meta-compatibility-checklist.md) como checklist de release y de diseño.
+Usa [docs/roadmap.md](docs/roadmap.md) como guía para priorizar trabajo sin desviar el producto hacia un contrato distinto al de Meta.
 
 ---
 
