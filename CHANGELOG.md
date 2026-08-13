@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.2] — 2026-08-13
+
+### Added
+- Outbound recipient resolution PN → LID: when Baileys exposes
+  `signalRepository.lidMapping`, outbound sends resolve the phone number to its
+  LID before dispatch and fall back to the plain PN JID when no mapping exists
+  or the lookup fails
+- `messages.update` and `message-receipt.update` listeners, forwarded to
+  `onStatusUpdate`, so delivery and read signals are observable
+- Detection of potential reach-out restriction: a `463` marker in
+  `messageStubParameters` is logged as a warning instead of passing silently
+- `docs/meta-compatibility-checklist.md` as the release and design checklist
+- `docs/roadmap.md` to keep prioritisation anchored to Meta contract parity
+
+### Changed
+- `@whiskeysockets/baileys` bumped from `^7.0.0-rc.9` to `^7.0.0-rc13`
+- README states the design objective explicitly: contract parity with the
+  WhatsApp Cloud API, with `/health`, `/dashboard` and `/api/session/*` marked
+  as the simulator's administrative plane rather than product surface
+
 ## [0.2.1] — 2026-05-30
 
 ### Fixed
