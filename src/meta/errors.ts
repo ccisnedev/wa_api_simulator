@@ -44,6 +44,7 @@ const TITLES: Record<number, string> = {
   131021: 'Recipient cannot be sender',
   131026: 'Message undeliverable',
   131047: 'Re-engagement message',
+  131048: 'Spam rate limit hit',
   131051: 'Unsupported message type',
   131052: 'Media download error',
   131053: 'Media upload error',

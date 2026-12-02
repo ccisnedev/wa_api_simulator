@@ -108,4 +108,18 @@ describe('SimulatorState', () => {
       expect(restored.getMedia('sim_media_001')).toBeDefined();
     });
   });
+
+  describe('outbound registry and contact names', () => {
+    it('round-trips through JSON and restores snapshots written before these fields existed', () => {
+      const state = new SimulatorState();
+      state.registerOutbound('B1', { wamid: 'wamid.B1', recipientId: '51999000001', category: 'service', sentAt: 1 });
+      state.recordContactName('51999000001', 'Ana');
+      const restored = SimulatorState.fromJSON(JSON.parse(JSON.stringify(state.toJSON())));
+      expect(restored.getOutbound('B1')?.wamid).toBe('wamid.B1');
+      expect(restored.getContactName('51999000001')).toBe('Ana');
+
+      const legacy = SimulatorState.fromJSON({ lastInboundAt: {}, mediaStore: {} });
+      expect(legacy.getOutbound('B1')).toBeUndefined();
+    });
+  });
 });

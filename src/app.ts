@@ -11,6 +11,21 @@ import { createMediaRouter } from './routes/media.route.js';
 import { createDashboardRouter } from './routes/dashboard.route.js';
 import { graphVersionMiddleware } from './middleware/graph-version.js';
 import { MetaError, invalidParam, sendMetaError } from './meta/errors.js';
+import type { MessageGateway } from './outbound/gateway.js';
+import type { MediaResolver } from './outbound/build-message.js';
+import { StatusTracker } from './status/status-tracker.js';
+import { createWebhookSink } from './webhooks/sink.js';
+
+export interface AppSession extends DashboardSession {
+  asStatusProvider: () => any;
+  asGateway: () => MessageGateway;
+}
+
+export interface AppOptions {
+  /** Shared with the Baileys receipt handler (main.ts). Default: one bound to the configured callback. */
+  statusTracker?: StatusTracker;
+  resolveMedia?: MediaResolver;
+}
 
 /**
  * Creates and configures the Express application with all routes.
@@ -19,9 +34,15 @@ import { MetaError, invalidParam, sendMetaError } from './meta/errors.js';
 export function createApp(
   config: SimulatorConfig,
   state: SimulatorState,
-  session: DashboardSession & { asStatusProvider: () => any; asMessageSender: () => any },
+  session: AppSession,
+  options: AppOptions = {},
 ): express.Application {
   const app = express();
+  const statusTracker = options.statusTracker ?? new StatusTracker({
+    state,
+    metadata: { displayPhoneNumber: config.phoneNumber, phoneNumberId: config.phoneNumberId, wabaId: config.wabaId },
+    sink: createWebhookSink(config),
+  });
 
   // Graph API paths are versioned (/v27.0/...). Accept any version, keep unprefixed paths working.
   app.use(graphVersionMiddleware);
@@ -38,7 +59,9 @@ export function createApp(
     accessToken: config.accessToken,
     phoneNumberId: config.phoneNumberId,
     state,
-    sender: session.asMessageSender(),
+    gateway: session.asGateway(),
+    statusTracker,
+    ...(options.resolveMedia ? { resolveMedia: options.resolveMedia } : {}),
   }));
   // Media routes LAST — /:mediaId is a catch-all parameter
   app.use('/', createMediaRouter(config.accessToken, state));

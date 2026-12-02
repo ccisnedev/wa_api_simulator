@@ -30,6 +30,32 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - Webhook delivery retries on any failure (network error or non-2xx, 4xx
   included) with exponential backoff (5 attempts), as Meta retries any failure
 
+### Added (Meta contract — messages, statuses, inbound types)
+- Real message ids: `wamid.` + base64url of the Baileys key, so a wamid
+  round-trips to the WhatsApp message (mark-as-read, replies, reactions)
+- `statuses` webhooks: `sent` (when Baileys relays the message), `delivered`,
+  `read`, `played` (from Baileys receipts) and `failed` (negative ack: 463 →
+  `131048`, others → `131000`). Forward-only, ordered per message, with PMP
+  `pricing` (no `conversation` object, as in v24+) and
+  `biz_opaque_callback_data` echoed
+- Outside the customer service window the request is accepted (200 + wamid)
+  and a `failed` status with `131047` is sent by webhook, as Meta does
+- Mark as read (`status: "read"`, `message_id`) → `{ success: true }`, with the
+  optional typing indicator (`typing_indicator.type = "text"`, cleared after 25 s)
+- Send types: `reaction`, `location`, `contacts` (vCard), `context.message_id`
+  quoted replies, `text.preview_url`; `interactive` and other types WhatsApp Web
+  cannot deliver answer `131051`; group recipients / BSUID `recipient` → `131009`
+- Templates in Meta's format (HEADER/BODY/FOOTER, positional or named params,
+  currency/date_time fallbacks) with language check (`132001`) and parameter
+  count check (`132000`); extra templates via `TEMPLATES_FILE`
+- Inbound mapping: text (+ reply `context`, `forwarded` /
+  `frequently_forwarded`), image, video, audio (`voice`), document, sticker
+  (`animated`), location, contacts, reaction, button/list replies, template
+  quick replies; anything else → `unsupported` with error `131051`. Group,
+  broadcast, newsletter and protocol traffic is not reported
+- Webhook payloads omit arrays that do not apply (no empty `statuses` on
+  messages)
+
 ## [0.2.2] — 2026-08-13
 
 ### Added

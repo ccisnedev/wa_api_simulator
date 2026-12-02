@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { TEMPLATES, resolveTemplate, findTemplate } from '../../templates/templates.js';
+import { TEMPLATES, resolveTemplate, findTemplate, renderTemplateMessage, loadTemplatesFile } from '../../templates/templates.js';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 describe('templates', () => {
   describe('TEMPLATES array', () => {
@@ -64,6 +67,41 @@ describe('templates', () => {
     it('resolves the OTP code into the body', () => {
       const resolved = resolveTemplate('otp_verification', ['284719']);
       expect(resolved).toBe('Tu código de verificación H.E.L.P. es: 284719');
+    });
+  });
+
+  describe('renderTemplateMessage / TEMPLATES_FILE', () => {
+    it('loads templates in Meta format and renders header, named body params and footer', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'wa-tpl-'));
+      const file = join(dir, 'templates.json');
+      writeFileSync(file, JSON.stringify([{
+        name: 'order_ready', language: 'en_US', category: 'UTILITY', parameter_format: 'NAMED',
+        components: [
+          { type: 'HEADER', format: 'TEXT', text: 'Order {{order_id}}' },
+          { type: 'BODY', text: 'Hi {{name}}, your order is ready.' },
+          { type: 'FOOTER', text: 'H.E.L.P.' },
+        ],
+      }]));
+      expect(loadTemplatesFile(file)).toBe(1);
+
+      const rendered = renderTemplateMessage({
+        name: 'order_ready',
+        language: { code: 'en_US' },
+        components: [
+          { type: 'header', parameters: [{ type: 'text', parameter_name: 'order_id', text: '42' }] },
+          { type: 'body', parameters: [{ type: 'text', parameter_name: 'name', text: 'Ana' }] },
+        ],
+      });
+      expect(rendered.category).toBe('utility');
+      expect(rendered.text).toBe(['*Order 42*', 'Hi Ana, your order is ready.', 'H.E.L.P.'].join('\n\n'));
+    });
+
+    it('uses currency / date_time fallback values', () => {
+      const rendered = renderTemplateMessage({
+        name: 'reopen_conversation', language: { code: 'es' },
+        components: [{ type: 'body', parameters: [{ type: 'currency', currency: { fallback_value: 'S/ 10.00', code: 'PEN', amount_1000: 10000 } }] }],
+      });
+      expect(rendered.text).toContain('Hola S/ 10.00');
     });
   });
 });
