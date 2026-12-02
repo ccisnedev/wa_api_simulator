@@ -195,18 +195,18 @@ describe('BaileysSession', () => {
     await session.connect();
     await new Promise(resolve => setTimeout(resolve, 50));
 
-    mockLidMapping.getLIDForPN.mockResolvedValueOnce('48915483205670@lid');
+    mockLidMapping.getLIDForPN.mockResolvedValueOnce('10000000000001@lid');
 
-    const key = await session.asGateway().send('51903429745', { text: 'hola' });
+    const key = await session.asGateway().send('51999000009', { text: 'hello' });
 
     const sock = session.socket() as any;
-    expect(mockLidMapping.getLIDForPN).toHaveBeenCalledWith('51903429745@s.whatsapp.net');
-    expect(sock.sendMessage).toHaveBeenCalledWith('48915483205670@lid', { text: 'hola' }, undefined);
-    expect(key).toEqual({ remoteJid: '48915483205670@lid', id: 'mock_msg_id', fromMe: true });
+    expect(mockLidMapping.getLIDForPN).toHaveBeenCalledWith('51999000009@s.whatsapp.net');
+    expect(sock.sendMessage).toHaveBeenCalledWith('10000000000001@lid', { text: 'hello' }, undefined);
+    expect(key).toEqual({ remoteJid: '10000000000001@lid', id: 'mock_msg_id', fromMe: true });
   });
 
   it('rejects sends with "Session not connected" while disconnected', async () => {
-    await expect(session.asGateway().send('51903429745', { text: 'hola' })).rejects.toThrow('Session not connected');
+    await expect(session.asGateway().send('51999000009', { text: 'hello' })).rejects.toThrow('Session not connected');
   });
 
   it('quotes the cached original message when replying with context', async () => {
@@ -215,16 +215,16 @@ describe('BaileysSession', () => {
     const sock = session.socket() as any;
     const inbound = {
       key: { remoteJid: '51999000001@s.whatsapp.net', fromMe: false, id: 'IN-1' },
-      message: { conversation: 'hola' },
+      message: { conversation: 'hello' },
     };
     sock.ev.emit('messages.upsert', { messages: [inbound], type: 'notify' });
 
-    await session.asGateway().send('51999000001', { text: 'respuesta' }, {
+    await session.asGateway().send('51999000001', { text: 'reply' }, {
       quoted: { remoteJid: '51999000001@s.whatsapp.net', id: 'IN-1', fromMe: false },
     });
     expect(sock.sendMessage.mock.calls[0][2]).toEqual({ quoted: inbound });
 
-    await session.asGateway().send('51999000001', { text: 'otra' }, {
+    await session.asGateway().send('51999000001', { text: 'another' }, {
       quoted: { remoteJid: '51999000001@s.whatsapp.net', id: 'UNKNOWN', fromMe: false },
     });
     expect(sock.sendMessage.mock.calls[1][2].quoted.key.id).toBe('UNKNOWN');
@@ -281,7 +281,7 @@ describe('BaileysSession', () => {
     await new Promise(resolve => setTimeout(resolve, 50));
 
     const receipts = [
-      { key: { remoteJid: '51999000001@s.whatsapp.net', fromMe: true, id: 'msg-2' }, receipt: { userJid: '51903429745@s.whatsapp.net' } },
+      { key: { remoteJid: '51999000001@s.whatsapp.net', fromMe: true, id: 'msg-2' }, receipt: { userJid: '51999000009@s.whatsapp.net' } },
     ];
     (sessionWithSpy.socket() as any).ev.emit('message-receipt.update', receipts);
 
@@ -325,7 +325,7 @@ describe('BaileysSession', () => {
       emitClose(408);
 
       expect(session.getDashboardStatus()).toBe('qr_expired');
-      expect(session.getStatusMessage()).toBe('El código QR expiró');
+      expect(session.getStatusMessage()).toBe('The QR code has expired');
       expect(session.currentQR()).toBeUndefined();
     });
 
@@ -350,7 +350,7 @@ describe('BaileysSession', () => {
       expect(mockRmSync).toHaveBeenCalledWith(expect.stringMatching(/[\\/]creds\.json$/), { recursive: true, force: true });
       expect(mockRmSync).toHaveBeenCalledWith(expect.stringMatching(/[\\/]session-1$/), { recursive: true, force: true });
       expect(session.getDashboardStatus()).toBe('idle');
-      expect(session.getStatusMessage()).toBe('Sesión cerrada por WhatsApp');
+      expect(session.getStatusMessage()).toBe('Session closed by WhatsApp');
     });
 
     it('terminal (401): does not throw when auth cleanup fails', async () => {
@@ -364,7 +364,7 @@ describe('BaileysSession', () => {
 
       expect(() => emitClose(401)).not.toThrow();
       expect(session.getDashboardStatus()).toBe('idle');
-      expect(session.getStatusMessage()).toBe('Sesión cerrada por WhatsApp');
+      expect(session.getStatusMessage()).toBe('Session closed by WhatsApp');
     });
 
     it('terminal (500): deletes auth, sets idle', async () => {
@@ -377,7 +377,7 @@ describe('BaileysSession', () => {
 
       expect(mockRmSync).toHaveBeenCalledWith(expect.stringMatching(/[\\/]creds\.json$/), { recursive: true, force: true });
       expect(session.getDashboardStatus()).toBe('idle');
-      expect(session.getStatusMessage()).toBe('Sesión cerrada por WhatsApp');
+      expect(session.getStatusMessage()).toBe('Session closed by WhatsApp');
     });
 
     it('disconnect(true): clears auth even when socket is idle', async () => {
@@ -398,7 +398,7 @@ describe('BaileysSession', () => {
       emitClose(440);
 
       expect(session.getDashboardStatus()).toBe('replaced');
-      expect(session.getStatusMessage()).toBe('WhatsApp está abierto en otro dispositivo');
+      expect(session.getStatusMessage()).toBe('WhatsApp is open on another device');
     });
 
     it('transient (428): sets connecting', async () => {

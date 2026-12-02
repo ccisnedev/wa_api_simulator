@@ -20,7 +20,7 @@ function wa(message: Record<string, unknown>, extra: Record<string, unknown> = {
   return {
     key: { remoteJid: JID, fromMe: false, id: 'AABBCCDD1122' },
     messageTimestamp: 1710000000,
-    pushName: 'Juan Pérez',
+    pushName: 'Juan Perez',
     message,
     ...extra,
   };
@@ -31,7 +31,7 @@ const convert = (message: Record<string, unknown>, ctx: Record<string, unknown> 
 
 describe('event-normalizer', () => {
   describe('envelope (text)', () => {
-    const payload = normalizeInboundMessage(wa({ conversation: 'Hola, necesito ayuda' }), METADATA, { from: FROM })!;
+    const payload = normalizeInboundMessage(wa({ conversation: 'Hello, I need help' }), METADATA, { from: FROM })!;
     const value = payload.entry[0]!.changes[0]!.value;
 
     it('produces the Meta webhook envelope', () => {
@@ -43,13 +43,13 @@ describe('event-normalizer', () => {
     });
 
     it('includes contacts and the message, and omits statuses', () => {
-      expect(value.contacts).toEqual([{ profile: { name: 'Juan Pérez' }, wa_id: FROM }]);
+      expect(value.contacts).toEqual([{ profile: { name: 'Juan Perez' }, wa_id: FROM }]);
       expect(value.messages![0]).toEqual({
         from: FROM,
         id: expect.stringMatching(/^wamid\./),
         timestamp: '1710000000',
         type: 'text',
-        text: { body: 'Hola, necesito ayuda' },
+        text: { body: 'Hello, I need help' },
       });
       expect(value).not.toHaveProperty('statuses');
     });
@@ -65,8 +65,8 @@ describe('event-normalizer', () => {
 
   describe('text', () => {
     it('extendedTextMessage with a reply → context { from, id }', () => {
-      const msg = convert({ extendedTextMessage: { text: 'sí', contextInfo: { stanzaId: 'Q1', participant: JID } } });
-      expect(msg.text).toEqual({ body: 'sí' });
+      const msg = convert({ extendedTextMessage: { text: 'yes', contextInfo: { stanzaId: 'Q1', participant: JID } } });
+      expect(msg.text).toEqual({ body: 'yes' });
       expect(msg.context).toEqual({ from: FROM, id: encodeWamid({ remoteJid: JID, id: 'Q1', fromMe: false }) });
     });
 
@@ -86,7 +86,7 @@ describe('event-normalizer', () => {
     });
 
     it('unwraps ephemeral messages', () => {
-      expect(convert({ ephemeralMessage: { message: { conversation: 'efímero' } } }).text).toEqual({ body: 'efímero' });
+      expect(convert({ ephemeralMessage: { message: { conversation: 'ephemeral' } } }).text).toEqual({ body: 'ephemeral' });
     });
   });
 
@@ -94,10 +94,10 @@ describe('event-normalizer', () => {
     const media = { ok: true as const, id: '1234567890123456', url: 'http://wa/media/x', mimeType: 'image/jpeg', sha256: 'ab'.repeat(32) };
 
     it('image with caption, id and url', () => {
-      const msg = convert({ imageMessage: { caption: 'foto', mimetype: 'image/jpeg', fileSha256: Buffer.from('hash') } }, { media });
+      const msg = convert({ imageMessage: { caption: 'photo', mimetype: 'image/jpeg', fileSha256: Buffer.from('hash') } }, { media });
       expect(msg.type).toBe('image');
       expect(msg.image).toEqual({
-        caption: 'foto',
+        caption: 'photo',
         mime_type: 'image/jpeg',
         sha256: Buffer.from('hash').toString('base64'),
         id: '1234567890123456',
@@ -137,11 +137,11 @@ describe('event-normalizer', () => {
     });
 
     it('contacts from a vCard', () => {
-      const vcard = 'BEGIN:VCARD\nVERSION:3.0\nN:Pérez;Ana;;;\nFN:Ana Pérez\nTEL;type=CELL;waid=51999111222:+51 999 111 222\nEMAIL:ana@example.com\nEND:VCARD';
-      const msg = convert({ contactMessage: { displayName: 'Ana Pérez', vcard } });
+      const vcard = 'BEGIN:VCARD\nVERSION:3.0\nN:Perez;Ana;;;\nFN:Ana Perez\nTEL;type=CELL;waid=51999111222:+51 999 111 222\nEMAIL:ana@example.com\nEND:VCARD';
+      const msg = convert({ contactMessage: { displayName: 'Ana Perez', vcard } });
       expect(msg.type).toBe('contacts');
       expect(msg.contacts).toEqual([{
-        name: { formatted_name: 'Ana Pérez', first_name: 'Ana', last_name: 'Pérez' },
+        name: { formatted_name: 'Ana Perez', first_name: 'Ana', last_name: 'Perez' },
         phones: [{ phone: '+51 999 111 222', wa_id: '51999111222', type: 'CELL' }],
         emails: [{ email: 'ana@example.com' }],
       }]);
@@ -156,10 +156,10 @@ describe('event-normalizer', () => {
     });
 
     it('button and list replies → interactive', () => {
-      expect(convert({ buttonsResponseMessage: { selectedButtonId: 'b1', selectedDisplayText: 'Sí' } }).interactive)
-        .toEqual({ type: 'button_reply', button_reply: { id: 'b1', title: 'Sí' } });
-      expect(convert({ listResponseMessage: { title: 'Opción', description: 'desc', singleSelectReply: { selectedRowId: 'r1' } } }).interactive)
-        .toEqual({ type: 'list_reply', list_reply: { id: 'r1', title: 'Opción', description: 'desc' } });
+      expect(convert({ buttonsResponseMessage: { selectedButtonId: 'b1', selectedDisplayText: 'Yes' } }).interactive)
+        .toEqual({ type: 'button_reply', button_reply: { id: 'b1', title: 'Yes' } });
+      expect(convert({ listResponseMessage: { title: 'Option', description: 'desc', singleSelectReply: { selectedRowId: 'r1' } } }).interactive)
+        .toEqual({ type: 'list_reply', list_reply: { id: 'r1', title: 'Option', description: 'desc' } });
     });
 
     it('template quick reply → button', () => {
@@ -168,7 +168,7 @@ describe('event-normalizer', () => {
     });
 
     it('anything else → unsupported 131051', () => {
-      const msg = convert({ pollCreationMessageV3: { name: '¿?' } });
+      const msg = convert({ pollCreationMessageV3: { name: '?' } });
       expect(msg.type).toBe('unsupported');
       expect(msg.unsupported).toEqual({ type: 'poll_creation' });
       expect(msg.errors![0]).toMatchObject({ code: 131051, title: 'Unsupported message type' });

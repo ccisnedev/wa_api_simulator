@@ -128,7 +128,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - Infinite QR generation loop that caused Meta to block account s2
-- Dashboard showing "Teléfono conectado" after logout (stale dashboardState)
+- Dashboard showing "Phone connected" after logout (stale dashboardState)
 - Error state now shows "Vincular dispositivo" button for user recovery
 - `config.test.ts` asserting optional env vars are required
 

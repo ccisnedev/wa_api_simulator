@@ -1,124 +1,124 @@
 # Roadmap
 
-## Tesis del producto
+## Product thesis
 
-wa_api existe para que una aplicación pueda integrarse primero contra este
-simulador y, cuando llegue el momento de pasar a la WhatsApp Cloud API real de
-Meta, la migración requiera cambios mínimos.
+wa_api exists so that an application can integrate against this simulator
+first and, when it is time to move to Meta's real WhatsApp Cloud API, the
+migration requires minimal changes.
 
-La tesis central del producto es esta:
+The central thesis of the product is:
 
-1. Durante MVP y etapas tempranas, el cliente integra contra wa_api.
-2. Cuando necesite pasar a Meta real, debería bastar con:
-	 - reemplazar la URL base por la URL real de Meta;
-	 - registrar el webhook en Meta Dashboard.
-3. El resto de la integración debería seguir funcionando igual en lo esencial:
-	 auth, payloads, rutas Meta-compatible, errores observables y webhooks.
+1. During the MVP and early stages, the client integrates against wa_api.
+2. When it needs to move to the real Meta API, it should be enough to:
+	 - replace the base URL with Meta's real URL;
+	 - register the webhook in the Meta Dashboard.
+3. The rest of the integration should keep working the same in essence:
+	 auth, payloads, Meta-compatible routes, observable errors and webhooks.
 
-Si para migrar a Meta hay que reescribir lógica de aplicación, entonces el
-simulador no cumplió su objetivo principal.
+If migrating to Meta requires rewriting application logic, the simulator has
+not met its main goal.
 
 ## North Star
 
-El north star del proyecto es paridad de contrato con la WhatsApp Cloud API de
-Meta, no paridad interna de implementación.
+The project's north star is contract parity with Meta's WhatsApp Cloud API,
+not internal implementation parity.
 
-Eso implica priorizar:
+That means prioritizing:
 
-- compatibilidad de endpoints públicos;
-- compatibilidad de autenticación y códigos HTTP;
-- compatibilidad de payloads de request y response;
-- compatibilidad de webhooks, firma y semántica observable;
-- compatibilidad de errores y restricciones operativas relevantes.
+- compatibility of public endpoints;
+- compatibility of authentication and HTTP codes;
+- compatibility of request and response payloads;
+- compatibility of webhooks, signatures and observable semantics;
+- compatibility of errors and relevant operational restrictions.
 
-Y explícitamente no implica copiar cada detalle interno de Meta ni convertir el
-producto en un gateway genérico de automatización de WhatsApp.
+It explicitly does not mean copying every internal detail of Meta or turning
+the product into a generic WhatsApp automation gateway.
 
-## Regla de producto
+## Product rule
 
-Toda decisión de roadmap debe responder esta pregunta:
+Every roadmap decision must answer this question:
 
-> ¿Esto acerca o aleja al simulador del escenario donde una app pueda migrar a
-> Meta cambiando configuración y no reescribiendo flujos?
+> Does this bring the simulator closer to, or further from, the scenario where
+> an app can migrate to Meta by changing configuration rather than rewriting
+> flows?
 
-Si una feature agrega capacidad pero rompe esa disciplina, no debe ser
-prioritaria.
+If a feature adds capability but breaks that discipline, it must not be a
+priority.
 
-## Frentes prioritarios
+## Priority areas
 
-### 1. Endurecer la paridad Meta-compatible
+### 1. Harden Meta-compatible parity
 
-Prioridad máxima para todo gap que afecte la promesa de migración simple:
+Top priority for any gap that affects the simple-migration promise:
 
-- rutas y shape de payloads;
-- validaciones y códigos de error;
-- webhooks entrantes y salientes;
-- media y templates;
-- comportamiento observable de ventanas, estados y delivery.
+- routes and payload shapes;
+- validations and error codes;
+- inbound and outbound webhooks;
+- media and templates;
+- observable behavior of windows, statuses and delivery.
 
-### 2. Reducir dependencias del plano administrativo
+### 2. Reduce dependencies on the administrative plane
 
-El dashboard, `/health` y `/api/session/*` deben seguir existiendo como plano
-operativo del simulador, pero no deben contaminar el contrato que consume la
-aplicación cliente.
+The dashboard, `/health` and `/api/session/*` must keep existing as the
+simulator's operational plane, but they must not contaminate the contract
+consumed by the client application.
 
-La app integradora debe depender de los endpoints Meta-compatible, no de APIs
-internas del simulador.
+The integrating app should depend on the Meta-compatible endpoints, not on the
+simulator's internal APIs.
 
-### 3. Medir compatibilidad con evidencia
+### 3. Measure compatibility with evidence
 
-El roadmap debe seguir empujando:
+The roadmap should keep pushing for:
 
-- spec ejecutable;
-- tests de contrato;
-- checklist de compatibilidad;
-- documentación de gaps conocidos frente a Meta.
+- executable specs;
+- contract tests;
+- a compatibility checklist;
+- documentation of known gaps relative to Meta.
 
-La compatibilidad no debe quedar como una afirmación de marketing, sino como un
-objetivo verificable.
+Compatibility should not be a marketing claim, but a verifiable goal.
 
-### 4. Operación realista para entornos MVP
+### 4. Realistic operation for MVP environments
 
-El simulador debe ser suficientemente sólido para correr como backend real de un
-MVP:
+The simulator must be solid enough to run as the real backend of an MVP:
 
-- despliegue repetible;
-- persistencia de sesión;
-- recuperación ante caídas;
-- observabilidad suficiente para diagnosticar desvíos respecto a Meta.
+- repeatable deployment;
+- session persistence;
+- recovery from crashes;
+- enough observability to diagnose deviations from Meta.
 
-La robustez operativa importa porque un simulador frágil no sirve como etapa
-previa real a producción.
+Operational robustness matters because a fragile simulator is not a useful
+real stage before production.
 
-## Qué sí es éxito
+## What counts as success
 
-Consideramos que la hoja de ruta va en la dirección correcta cuando:
+The roadmap is going in the right direction when:
 
-- una app puede desarrollar y validar su integración completa contra wa_api;
-- el código cliente no necesita ramas especiales para “modo simulador”;
-- el cambio a Meta real se limita principalmente a configuración;
-- los desvíos conocidos respecto a Meta están documentados y son deliberados.
+- an app can develop and validate its full integration against wa_api;
+- client code does not need special branches for a "simulator mode";
+- the switch to the real Meta API is mostly limited to configuration;
+- known deviations from Meta are documented and deliberate.
 
-## Qué no es éxito
+## What does not count as success
 
-No sería éxito:
+It would not be success to:
 
-- obligar al cliente a reescribir flujos al migrar a Meta;
-- exponer features del simulador que no existen en Meta como parte del contrato
-	principal;
-- depender del dashboard o endpoints internos para casos que deberían resolverse
-	por la API Meta-compatible;
-- crecer en features a costa de perder fidelidad de contrato.
+- force the client to rewrite flows when migrating to Meta;
+- expose simulator features that do not exist in Meta as part of the main
+	contract;
+- depend on the dashboard or internal endpoints for cases that should be solved
+	through the Meta-compatible API;
+- grow features at the cost of losing contract fidelity.
 
-## Próximas decisiones de roadmap
+## Next roadmap decisions
 
-Cada nuevo bloque de trabajo debería caer en una de estas categorías:
+Each new block of work should fall into one of these categories:
 
-1. cerrar una diferencia observable respecto a Meta;
-2. reforzar una garantía de compatibilidad ya prometida;
-3. mejorar operación y soporte del simulador sin tocar el contrato público;
-4. documentar explícitamente un límite donde todavía no exista paridad.
+1. close an observable difference from Meta;
+2. reinforce a compatibility guarantee already promised;
+3. improve operation and support of the simulator without touching the public
+	 contract;
+4. explicitly document a limit where parity does not yet exist.
 
-Ese criterio mantiene el proyecto enfocado en su promesa principal: ser una
-etapa de integración previa a Meta real, no un producto paralelo con contrato
-propio.
+That criterion keeps the project focused on its main promise: being an
+integration stage before the real Meta API, not a parallel product with its
+own contract.

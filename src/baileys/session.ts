@@ -425,19 +425,19 @@ export class BaileysSession {
       if (statusCode === 408 && this.isPairing) {
         // QR timeout — user didn't scan in time
         this.dashboardState = 'qr_expired';
-        this.statusMessage = 'El código QR expiró';
+        this.statusMessage = 'The QR code has expired';
         this.qrCode = undefined;
       } else if (statusCode === 401 || statusCode === 500) {
         // Terminal — session invalidated by WhatsApp
         this.clearAuthDirectory();
         this.dashboardState = 'idle';
-        this.statusMessage = 'Sesión cerrada por WhatsApp';
+        this.statusMessage = 'Session closed by WhatsApp';
         this.isPairing = false;
         this.qrCode = undefined;
       } else if (statusCode === 440) {
         // Conflict — another device took over
         this.dashboardState = 'replaced';
-        this.statusMessage = 'WhatsApp está abierto en otro dispositivo';
+        this.statusMessage = 'WhatsApp is open on another device';
       } else if (statusCode === 428 || statusCode === 503 || (statusCode === 408 && !this.isPairing)) {
         // Transient — recoverable with backoff
         this.dashboardState = 'connecting';

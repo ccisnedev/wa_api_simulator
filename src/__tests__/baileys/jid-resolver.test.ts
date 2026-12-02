@@ -11,44 +11,44 @@ describe('resolvePhoneFromJid', () => {
   // ── Phone-based JIDs (no resolution needed) ──
 
   it('returns phone from standard JID', async () => {
-    const result = await resolvePhoneFromJid('51903429745@s.whatsapp.net', null);
-    expect(result).toBe('51903429745');
+    const result = await resolvePhoneFromJid('51999000009@s.whatsapp.net', null);
+    expect(result).toBe('51999000009');
   });
 
   it('strips device suffix from phone JID', async () => {
-    const result = await resolvePhoneFromJid('51903429745:0@s.whatsapp.net', null);
-    expect(result).toBe('51903429745');
+    const result = await resolvePhoneFromJid('51999000009:0@s.whatsapp.net', null);
+    expect(result).toBe('51999000009');
   });
 
   // ── LID-based JIDs (need resolution) ──
 
   it('resolves LID to phone via resolver', async () => {
     const resolver = mockResolver({
-      '48915483205670@lid': '51903429745@s.whatsapp.net',
+      '10000000000001@lid': '51999000009@s.whatsapp.net',
     });
-    const result = await resolvePhoneFromJid('48915483205670@lid', resolver);
-    expect(result).toBe('51903429745');
+    const result = await resolvePhoneFromJid('10000000000001@lid', resolver);
+    expect(result).toBe('51999000009');
   });
 
   it('strips device suffix from resolved phone', async () => {
     const resolver = mockResolver({
-      '48915483205670:0@lid': '51903429745:0@s.whatsapp.net',
+      '10000000000001:0@lid': '51999000009:0@s.whatsapp.net',
     });
-    const result = await resolvePhoneFromJid('48915483205670:0@lid', resolver);
-    expect(result).toBe('51903429745');
+    const result = await resolvePhoneFromJid('10000000000001:0@lid', resolver);
+    expect(result).toBe('51999000009');
   });
 
   // ── Fallbacks ──
 
   it('returns raw LID user when resolver is null', async () => {
-    const result = await resolvePhoneFromJid('48915483205670@lid', null);
-    expect(result).toBe('48915483205670');
+    const result = await resolvePhoneFromJid('10000000000001@lid', null);
+    expect(result).toBe('10000000000001');
   });
 
   it('returns raw LID user when getPNForLID returns null', async () => {
     const resolver = mockResolver({});
-    const result = await resolvePhoneFromJid('48915483205670@lid', resolver);
-    expect(result).toBe('48915483205670');
+    const result = await resolvePhoneFromJid('10000000000001@lid', resolver);
+    expect(result).toBe('10000000000001');
   });
 
   // ── Edge cases ──
