@@ -5,6 +5,7 @@ import { SimulatorState } from '../../state/simulator-state.js';
 import { StatusTracker } from '../../status/status-tracker.js';
 import { decodeWamid, encodeWamid } from '../../meta/wamid.js';
 import type { WebhookPayload } from '../../webhooks/payloads.js';
+import { AsyncSendFailure, type MediaResolver } from '../../outbound/build-message.js';
 
 async function injectPost(app: express.Application, path: string, body: any, token: string) {
   const { createServer } = await import('node:http');
@@ -53,7 +54,7 @@ describe('POST /:phoneNumberId/messages', () => {
     };
   });
 
-  function buildApp() {
+  function buildApp(resolveMedia?: MediaResolver) {
     const statusTracker = new StatusTracker({
       state,
       metadata: { displayPhoneNumber: '51900000000', phoneNumberId: 'sim_pnid_001', wabaId: 'waba_1' },
@@ -67,6 +68,7 @@ describe('POST /:phoneNumberId/messages', () => {
       state,
       gateway: gateway as unknown as MessageGateway,
       statusTracker,
+      ...(resolveMedia ? { resolveMedia } : {}),
     }));
     return app;
   }
@@ -286,6 +288,51 @@ describe('POST /:phoneNumberId/messages', () => {
         messaging_product: 'whatsapp', recipient_type: 'group', to: '120363000000000000', type: 'text', text: { body: 'x' },
       }, TOKEN);
       expect(body.error.code).toBe(131009);
+    });
+  });
+
+  describe('media', () => {
+    beforeEach(() => state.recordInbound('51999000001', Date.now()));
+
+    it('image by id → Baileys image content with caption', async () => {
+      const resolveMedia = vi.fn<MediaResolver>(async () => ({ buffer: Buffer.from('jpg'), mimeType: 'image/jpeg' }));
+      const { status } = await injectPost(buildApp(resolveMedia), '/sim_pnid_001/messages', {
+        messaging_product: 'whatsapp', to: '51999000001', type: 'image', image: { id: '1234567890123456', caption: 'foto' },
+      }, TOKEN);
+      expect(status).toBe(200);
+      expect(resolveMedia).toHaveBeenCalledWith('image', { id: '1234567890123456', caption: 'foto' });
+      expect(gateway.send).toHaveBeenCalledWith('51999000001', { image: Buffer.from('jpg'), mimetype: 'image/jpeg', caption: 'foto' }, undefined);
+    });
+
+    it('document keeps the filename; audio rejects captions', async () => {
+      const resolveMedia: MediaResolver = async () => ({ buffer: Buffer.from('pdf'), mimeType: 'application/pdf' });
+      await injectPost(buildApp(resolveMedia), '/sim_pnid_001/messages', {
+        messaging_product: 'whatsapp', to: '51999000001', type: 'document', document: { id: '1', filename: 'recibo.pdf' },
+      }, TOKEN);
+      expect(gateway.send.mock.calls[0]![1]).toMatchObject({ fileName: 'recibo.pdf', mimetype: 'application/pdf' });
+
+      const { body } = await injectPost(buildApp(resolveMedia), '/sim_pnid_001/messages', {
+        messaging_product: 'whatsapp', to: '51999000001', type: 'audio', audio: { id: '1', caption: 'no' },
+      }, TOKEN);
+      expect(body.error.code).toBe(100);
+    });
+
+    it('a link that cannot be fetched → 200 + failed status 131053 (asynchronous, like Meta)', async () => {
+      const resolveMedia: MediaResolver = async () => { throw new AsyncSendFailure(131053, 'Media upload error: HTTP 404'); };
+      const { status, body } = await injectPost(buildApp(resolveMedia), '/sim_pnid_001/messages', {
+        messaging_product: 'whatsapp', to: '51999000001', type: 'video', video: { link: 'https://example.com/v.mp4' },
+      }, TOKEN);
+      expect(status).toBe(200);
+      expect(gateway.send).not.toHaveBeenCalled();
+      await flush();
+      expect(statuses()[0]).toMatchObject({ id: body.messages[0].id, status: 'failed', errors: [{ code: 131053 }] });
+    });
+
+    it('requires id or link', async () => {
+      const { body } = await injectPost(buildApp(async () => ({ buffer: Buffer.alloc(0), mimeType: 'image/jpeg' })), '/sim_pnid_001/messages', {
+        messaging_product: 'whatsapp', to: '51999000001', type: 'image', image: { caption: 'x' },
+      }, TOKEN);
+      expect(body.error.code).toBe(100);
     });
   });
 

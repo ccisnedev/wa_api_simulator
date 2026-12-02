@@ -1,116 +1,177 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
 import express from 'express';
 import { SimulatorState } from '../../state/simulator-state.js';
+import { MediaService } from '../../media/media-service.js';
 import { createMediaRouter } from '../../routes/media.route.js';
 
-async function inject(app: express.Application, path: string, token: string) {
-  const { createServer } = await import('node:http');
-  return new Promise<{ status: number; headers: Headers; body: any; rawBody: Buffer }>((resolve, reject) => {
+const TOKEN = 'sim_access_token';
+
+async function call(app: express.Application, path: string, init: RequestInit & { token?: string | null } = {}) {
+  const { token = TOKEN, ...rest } = init;
+  return new Promise<{ status: number; headers: Headers; body: any; raw: Buffer }>((resolve, reject) => {
     const server = createServer(app);
     server.listen(0, '127.0.0.1', () => {
-      const addr = server.address() as { port: number };
-      fetch(`http://127.0.0.1:${addr.port}${path}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
+      const { port } = server.address() as { port: number };
+      const url = path.startsWith('http') ? path.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${port}`) : `http://127.0.0.1:${port}${path}`;
+      fetch(url, { ...rest, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(rest.headers ?? {}) } })
         .then(async (res) => {
-          const rawBody = Buffer.from(await res.arrayBuffer());
+          const raw = Buffer.from(await res.arrayBuffer());
           let body: any;
-          try { body = JSON.parse(rawBody.toString()); } catch { body = rawBody; }
+          try { body = JSON.parse(raw.toString()); } catch { body = raw; }
           server.close();
-          resolve({ status: res.status, headers: res.headers, body, rawBody });
+          resolve({ status: res.status, headers: res.headers, body, raw });
         })
         .catch((err) => { server.close(); reject(err); });
     });
   });
 }
 
+function upload(fields: Record<string, string | Blob>, filename = 'photo.jpg') {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) {
+    if (typeof v === 'string') form.append(k, v); else form.append(k, v, filename);
+  }
+  return form;
+}
+
 describe('media routes', () => {
-  const TOKEN = 'sim_access_token';
   let tempDir: string;
   let state: SimulatorState;
+  let media: MediaService;
+  let now: number;
 
   beforeEach(() => {
-    tempDir = join(tmpdir(), `wa_api_media_route_${randomUUID()}`);
-    mkdirSync(tempDir, { recursive: true });
+    tempDir = mkdtempSync(join(tmpdir(), 'wa_api_media_route_'));
     state = new SimulatorState();
-
-    // Register a test media entry
-    const filePath = join(tempDir, 'sim_media_001.jpg');
-    writeFileSync(filePath, Buffer.from('fake jpg binary'));
-    state.registerMedia({
-      mediaId: 'sim_media_001',
-      localPath: filePath,
-      mimeType: 'image/jpeg',
-      fileSize: 15,
-      sha256: 'abc123def456',
-      downloadedAt: Date.now(),
-    });
+    now = 1_700_000_000_000;
+    media = new MediaService({ state, mediaDir: tempDir, signingKey: TOKEN, now: () => now });
   });
 
   afterEach(() => {
-    // Windows may keep the served file open (stream teardown, antivirus) for a moment after the
-    // response ends: cleanup of the OS temp dir is best effort and must not fail the test.
+    // Windows may hold the served file briefly after the response ends: best-effort cleanup.
     try {
       if (existsSync(tempDir)) rmSync(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
-    } catch { /* leave it to the OS temp cleanup */ }
+    } catch { /* OS temp cleanup */ }
   });
 
   function buildApp() {
     const app = express();
-    app.use('/', createMediaRouter(TOKEN, state));
+    app.use('/', createMediaRouter({ accessToken: TOKEN, phoneNumberId: 'pnid', media, publicBaseUrl: 'http://wa.test' }));
     return app;
   }
 
-  describe('GET /:mediaId (metadata)', () => {
-    it('returns media metadata with download URL', async () => {
-      const app = buildApp();
-      const { status, body } = await inject(app, '/sim_media_001', TOKEN);
-
+  describe('POST /{phone-number-id}/media', () => {
+    it('stores the file and answers { id } with a numeric media id', async () => {
+      const { status, body } = await call(buildApp(), '/pnid/media', {
+        method: 'POST',
+        body: upload({ messaging_product: 'whatsapp', type: 'image/jpeg', file: new Blob([Buffer.from('jpeg bytes')], { type: 'image/jpeg' }) }),
+      });
       expect(status).toBe(200);
-      expect(body.id).toBe('sim_media_001');
-      expect(body.mime_type).toBe('image/jpeg');
-      expect(body.sha256).toBe('abc123def456');
-      expect(body.file_size).toBe(15);
-      expect(body.url).toContain('/media/download/sim_media_001');
-      expect(body.messaging_product).toBe('whatsapp');
+      expect(body).toEqual({ id: expect.stringMatching(/^\d{16}$/) });
+      const entry = state.getMedia(body.id)!;
+      expect(entry).toMatchObject({ mimeType: 'image/jpeg', fileSize: 10, origin: 'uploaded', filename: 'photo.jpg' });
     });
 
-    it('returns 404 for unknown media id', async () => {
-      const app = buildApp();
-      const { status, body } = await inject(app, '/nonexistent_media', TOKEN);
-
+    it.each([
+      ['messaging_product', { type: 'image/jpeg', file: new Blob(['x'], { type: 'image/jpeg' }) }],
+      ['file', { messaging_product: 'whatsapp', type: 'image/jpeg' }],
+    ])('answers (#100) when %s is missing', async (param, fields) => {
+      const { status, body } = await call(buildApp(), '/pnid/media', { method: 'POST', body: upload(fields as any) });
       expect(status).toBe(400);
-      expect(body.error.code).toBe(100);
-      expect(body.error.type).toBe('GraphMethodException');
+      expect(body.error.message).toBe(`(#100) The parameter ${param} is required.`);
     });
 
-    it('returns 401 without valid auth', async () => {
-      const app = buildApp();
-      const { status } = await inject(app, '/sim_media_001', 'wrong');
+    it('rejects unsupported types and files above the type limit', async () => {
+      const bad = await call(buildApp(), '/pnid/media', {
+        method: 'POST',
+        body: upload({ messaging_product: 'whatsapp', type: 'application/zip', file: new Blob(['x']) }),
+      });
+      expect(bad.status).toBe(400);
+      expect(bad.body.error.code).toBe(100);
 
-      expect(status).toBe(401);
+      const big = await call(buildApp(), '/pnid/media', {
+        method: 'POST',
+        body: upload({ messaging_product: 'whatsapp', type: 'image/png', file: new Blob([Buffer.alloc(5 * 1024 * 1024 + 1)]) }),
+      });
+      expect(big.status).toBe(400);
+      expect(big.body.error.error_data.details).toMatch(/too large/);
+    });
+
+    it('requires the token and the right phone number id', async () => {
+      expect((await call(buildApp(), '/pnid/media', { method: 'POST', token: null })).body.error.code).toBe(190);
+      expect((await call(buildApp(), '/other/media', {
+        method: 'POST',
+        body: upload({ messaging_product: 'whatsapp', file: new Blob(['x'], { type: 'image/jpeg' }) }),
+      })).body.error.type).toBe('GraphMethodException');
     });
   });
 
-  describe('GET /media/download/:mediaId (binary)', () => {
-    it('returns the binary file with correct Content-Type', async () => {
+  describe('GET /{media-id} and download', () => {
+    it('returns Meta metadata with a signed URL that downloads with the bearer token', async () => {
+      const entry = media.store(Buffer.from('fake jpg binary'), 'image/jpeg', 'inbound');
       const app = buildApp();
-      const { status, headers, rawBody } = await inject(app, '/media/download/sim_media_001', TOKEN);
 
+      const { status, body } = await call(app, `/${entry.mediaId}?phone_number_id=pnid`);
       expect(status).toBe(200);
-      expect(headers.get('content-type')).toContain('image/jpeg');
-      expect(rawBody.toString()).toBe('fake jpg binary');
+      expect(body).toEqual({
+        messaging_product: 'whatsapp',
+        url: expect.stringMatching(new RegExp(`^http://wa\\.test/media/download/${entry.mediaId}\\?exp=\\d+&hash=`)),
+        mime_type: 'image/jpeg',
+        sha256: entry.sha256,
+        file_size: 15,
+        id: entry.mediaId,
+      });
+
+      const download = await call(app, body.url);
+      expect(download.status).toBe(200);
+      expect(download.headers.get('content-type')).toBe('image/jpeg');
+      expect(download.raw.toString()).toBe('fake jpg binary');
+
+      expect((await call(app, body.url, { token: null })).status).toBe(401);
     });
 
-    it('returns 404 for unknown media id', async () => {
+    it('download URLs expire after 5 minutes and cannot be forged (404, like Meta)', async () => {
+      const entry = media.store(Buffer.from('x'), 'image/jpeg', 'inbound');
       const app = buildApp();
-      const { status } = await inject(app, '/media/download/nonexistent', TOKEN);
+      const { body } = await call(app, `/${entry.mediaId}`);
 
-      expect(status).toBe(404);
+      expect((await call(app, body.url.replace(/hash=[^&]+/, 'hash=forged'))).status).toBe(404);
+      expect((await call(app, `/media/download/${entry.mediaId}`)).status).toBe(404);
+      now += 5 * 60 * 1000 + 1000;
+      expect((await call(app, body.url)).status).toBe(404);
+    });
+
+    it('unknown or expired media ids answer the Graph unknown-object error', async () => {
+      const app = buildApp();
+      const unknown = await call(app, '/1234567890123456');
+      expect(unknown.status).toBe(400);
+      expect(unknown.body.error.code).toBe(100);
+
+      const entry = media.store(Buffer.from('x'), 'image/jpeg', 'inbound');
+      now += 7 * 24 * 60 * 60 * 1000 + 1;
+      expect((await call(app, `/${entry.mediaId}`)).body.error.code).toBe(100);
+      expect(state.getMedia(entry.mediaId)).toBeUndefined();
+    });
+
+    it('rejects a phone_number_id that is not ours', async () => {
+      const entry = media.store(Buffer.from('x'), 'image/jpeg', 'inbound');
+      expect((await call(buildApp(), `/${entry.mediaId}?phone_number_id=other`)).body.error.code).toBe(100);
+    });
+  });
+
+  describe('DELETE /{media-id}', () => {
+    it('deletes the media and answers { success: true }', async () => {
+      const entry = media.store(Buffer.from('x'), 'image/jpeg', 'uploaded');
+      const app = buildApp();
+      const { status, body } = await call(app, `/${entry.mediaId}`, { method: 'DELETE' });
+      expect(status).toBe(200);
+      expect(body).toEqual({ success: true });
+      expect(existsSync(entry.localPath)).toBe(false);
+      expect((await call(app, `/${entry.mediaId}`, { method: 'DELETE' })).body.error.code).toBe(100);
     });
   });
 });
