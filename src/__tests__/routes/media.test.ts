@@ -52,7 +52,7 @@ describe('media routes', () => {
   });
 
   afterEach(() => {
-    if (existsSync(tempDir)) rmSync(tempDir, { recursive: true, force: true });
+    if (existsSync(tempDir)) rmSync(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
 
   function buildApp() {
@@ -77,9 +77,11 @@ describe('media routes', () => {
 
     it('returns 404 for unknown media id', async () => {
       const app = buildApp();
-      const { status } = await inject(app, '/nonexistent_media', TOKEN);
+      const { status, body } = await inject(app, '/nonexistent_media', TOKEN);
 
-      expect(status).toBe(404);
+      expect(status).toBe(400);
+      expect(body.error.code).toBe(100);
+      expect(body.error.type).toBe('GraphMethodException');
     });
 
     it('returns 401 without valid auth', async () => {

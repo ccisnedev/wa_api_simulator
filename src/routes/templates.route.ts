@@ -1,16 +1,21 @@
 import { Router } from 'express';
 import { TEMPLATES } from '../templates/templates.js';
 import { createAuthTokenMiddleware } from '../middleware/auth-token.js';
+import { sendMetaError, unknownObject } from '../meta/errors.js';
 
 /**
  * GET /{waba-id}/message_templates — Lists available message templates (§4.4 of spec).
  * Mirrors Meta's template listing API with optional filters for name, status, and language.
  */
-export function createTemplatesRouter(accessToken: string): Router {
+export function createTemplatesRouter(accessToken: string, wabaId: string): Router {
   const router = Router();
   const authMiddleware = createAuthTokenMiddleware(accessToken);
 
   router.get('/:wabaId/message_templates', authMiddleware, (req, res) => {
+    if (req.params.wabaId !== wabaId) {
+      sendMetaError(res, unknownObject('get', String(req.params.wabaId)));
+      return;
+    }
     const { name, status, language } = req.query as Record<string, string | undefined>;
 
     let filtered = [...TEMPLATES];

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { existsSync, createReadStream } from 'node:fs';
 import { createAuthTokenMiddleware } from '../middleware/auth-token.js';
 import type { SimulatorState } from '../state/simulator-state.js';
+import { sendMetaError, unknownObject } from '../meta/errors.js';
 
 /**
  * Media routes — serves metadata and binary downloads for media received by the simulator.
@@ -18,7 +19,8 @@ export function createMediaRouter(accessToken: string, state: SimulatorState): R
     const entry = state.getMedia(req.params.mediaId as string);
 
     if (!entry || !existsSync(entry.localPath)) {
-      res.status(404).json({ error: { message: 'Media not found', code: 404 } });
+      // Meta: a failed media download answers 404 (no Graph error body is guaranteed).
+      res.sendStatus(404);
       return;
     }
 
@@ -32,7 +34,7 @@ export function createMediaRouter(accessToken: string, state: SimulatorState): R
     const entry = state.getMedia(req.params.mediaId as string);
 
     if (!entry) {
-      res.status(404).json({ error: { message: 'Media not found', code: 404 } });
+      sendMetaError(res, unknownObject('get', req.params.mediaId as string));
       return;
     }
 
