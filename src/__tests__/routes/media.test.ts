@@ -52,7 +52,11 @@ describe('media routes', () => {
   });
 
   afterEach(() => {
-    if (existsSync(tempDir)) rmSync(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    // Windows may keep the served file open (stream teardown, antivirus) for a moment after the
+    // response ends: cleanup of the OS temp dir is best effort and must not fail the test.
+    try {
+      if (existsSync(tempDir)) rmSync(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    } catch { /* leave it to the OS temp cleanup */ }
   });
 
   function buildApp() {
