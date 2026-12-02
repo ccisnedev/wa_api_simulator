@@ -38,6 +38,20 @@ ChatGPT, Codex (app and CLI), Cursor (app and CLI).
 **It is a developer/setup tool, not a runtime messaging integration.** A production consumer
 still talks to the Cloud API over HTTPS and receives webhooks.
 
+### 1.1.1 Using the official MCP servers from this repo
+
+This repository ships a project-scoped `.mcp.json` that registers the WhatsApp Business Tools MCP
+and the Social Technologies (devtools) MCP for Claude Code. No credentials are stored in the file:
+
+1. Open Claude Code at the repository root and approve the project MCP servers when prompted.
+2. Run `/mcp`, select each `meta-*` server and complete the Meta OAuth sign-in in the browser
+   (Facebook Login for Business; your user must be an admin of the Meta app).
+3. Use them for setup tasks only: create the WABA, add/verify/register the number, manage templates,
+   configure webhooks and send test messages. Do not use them as a production sending path.
+
+The Ads MCP (`https://mcp.facebook.com/ads`) is intentionally not registered.
+Other MCP clients (Codex, Cursor, ChatGPT) can register the same URLs in their own configuration.
+
 ### 1.2 Official agent skills
 
 None found. Neither the MCP documentation page nor the launch post mentions agent skills, and no
