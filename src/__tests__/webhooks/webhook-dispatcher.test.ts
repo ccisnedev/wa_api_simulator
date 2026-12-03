@@ -96,9 +96,32 @@ describe('webhook-dispatcher', () => {
       }) as typeof fetch;
 
       // Should not propagate the error — webhook failures are non-fatal
+      const sleep = vi.fn(async () => {});
       await expect(
-        dispatchWebhook({ data: 1 }, 'http://unreachable:9999/hook', 'secret')
-      ).resolves.not.toThrow();
+        dispatchWebhook({ data: 1 }, 'http://unreachable:9999/hook', 'secret', { sleep })
+      ).resolves.toBe(false);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(5);
+      expect(sleep.mock.calls.map(c => (c as unknown[])[0])).toEqual([1000, 2000, 4000, 8000]);
+    });
+
+    it('retries on non-2xx responses (4xx included), like Meta', async () => {
+      const { dispatchWebhook } = await import('../../webhooks/webhook-dispatcher.js');
+      const statuses = [500, 404, 429, 200];
+      globalThis.fetch = vi.fn(async () => new Response('x', { status: statuses.shift()! })) as typeof fetch;
+
+      const delivered = await dispatchWebhook({ a: 1 }, 'http://example.com/hook', 's', { sleep: async () => {} });
+
+      expect(delivered).toBe(true);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(4);
+    });
+
+    it('does not retry after a 2xx', async () => {
+      const { dispatchWebhook } = await import('../../webhooks/webhook-dispatcher.js');
+      globalThis.fetch = vi.fn(async () => new Response(null, { status: 204 })) as typeof fetch;
+
+      await dispatchWebhook({ a: 1 }, 'http://example.com/hook', 's', { sleep: async () => {} });
+
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
     });
   });
 });

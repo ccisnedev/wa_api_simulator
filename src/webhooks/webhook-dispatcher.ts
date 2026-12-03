@@ -9,20 +9,39 @@ export function computeHmacSignature(rawBody: string, appSecret: string): string
   return `sha256=${digest}`;
 }
 
+export interface DispatchOptions {
+  /** Total attempts, including the first one. Default 5. */
+  maxAttempts?: number;
+  /** Delay before the second attempt; doubles on each retry (1s, 2s, 4s, ...). Default 1000. */
+  baseDelayMs?: number;
+  /** Injectable for tests. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const defaultSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
 /**
- * Dispatches a webhook POST to the configured callback URL.
- * Includes X-Hub-Signature-256 for authenticity verification (ADR-S04).
- * Failures are logged but never propagated — webhook delivery is best-effort.
+ * POSTs a webhook to the callback URL with `X-Hub-Signature-256`, like Meta.
+ *
+ * Meta retries any failed delivery (network error or non-2xx response) immediately and then with
+ * decreasing frequency for up to 7 days. wa_api keeps the "retry on any failure" semantics but with
+ * a bounded in-process exponential backoff (default 5 attempts: 0s, 1s, 2s, 4s, 8s); undelivered
+ * webhooks are dropped after the last attempt.
+ *
+ * Never throws. Resolves to true when the callback acknowledged with 2xx.
  */
 export async function dispatchWebhook(
   payload: unknown,
   callbackUrl: string,
   appSecret: string,
-): Promise<void> {
+  options: DispatchOptions = {},
+): Promise<boolean> {
+  const maxAttempts = options.maxAttempts ?? 5;
+  const baseDelayMs = options.baseDelayMs ?? 1000;
+  const sleep = options.sleep ?? defaultSleep;
+
   const rawBody = JSON.stringify(payload);
   const signature = computeHmacSignature(rawBody, appSecret);
-
-  const maxAttempts = 3;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
@@ -34,18 +53,14 @@ export async function dispatchWebhook(
         },
         body: rawBody,
       });
-
-      if (response.ok) return;
-
-      // Non-2xx response — retry on server errors, give up on client errors
-      if (response.status >= 400 && response.status < 500) return;
-
+      if (response.ok) return true;
     } catch {
-      // Network error — retry with backoff
-      if (attempt < maxAttempts) {
-        const backoffMs = Math.pow(2, attempt) * 500;
-        await new Promise(resolve => setTimeout(resolve, backoffMs));
-      }
+      // Network error — fall through to retry
+    }
+
+    if (attempt < maxAttempts) {
+      await sleep(baseDelayMs * Math.pow(2, attempt - 1));
     }
   }
+  return false;
 }

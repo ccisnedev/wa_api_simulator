@@ -38,6 +38,19 @@ describe('auth-token middleware', () => {
 
     expect(next).not.toHaveBeenCalled();
     expect(res.statusCode).toBe(401);
+    expect(res.body.error.code).toBe(190);
+    expect(res.body.error.type).toBe('OAuthException');
+    expect(res.body.error.fbtrace_id).toEqual(expect.any(String));
+  });
+
+  it('accepts the access_token query parameter like Graph API', () => {
+    const req = { headers: {}, query: { access_token: 'sim_access_token' } } as any;
+    const res = mockRes();
+    const next = vi.fn();
+
+    middleware(req as Request, res as Response, next as NextFunction);
+
+    expect(next).toHaveBeenCalledOnce();
   });
 
   it('returns 401 when token does not match', () => {

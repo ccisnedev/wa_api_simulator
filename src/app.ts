@@ -1,4 +1,5 @@
 import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import type { SimulatorConfig } from './config.js';
 import type { SimulatorState } from './state/simulator-state.js';
 import type { DashboardSession } from './routes/dashboard.route.js';
@@ -8,6 +9,8 @@ import { createTemplatesRouter } from './routes/templates.route.js';
 import { createMessagesRouter } from './routes/messages.route.js';
 import { createMediaRouter } from './routes/media.route.js';
 import { createDashboardRouter } from './routes/dashboard.route.js';
+import { graphVersionMiddleware } from './middleware/graph-version.js';
+import { MetaError, invalidParam, sendMetaError } from './meta/errors.js';
 
 /**
  * Creates and configures the Express application with all routes.
@@ -20,7 +23,9 @@ export function createApp(
 ): express.Application {
   const app = express();
 
-  app.use(express.json());
+  // Graph API paths are versioned (/v27.0/...). Accept any version, keep unprefixed paths working.
+  app.use(graphVersionMiddleware);
+  app.use(express.json({ limit: '5mb' }));
 
   // ── Routes (order matters: specific paths before parameterized catch-alls) ──
   app.use('/health', createHealthRouter(session.asStatusProvider()));
@@ -28,10 +33,41 @@ export function createApp(
     app.use('/webhook', createWebhookRouter(config.verifyToken));
   }
   app.use('/', createDashboardRouter(session));
-  app.use('/', createTemplatesRouter(config.accessToken));
-  app.use('/', createMessagesRouter(config.accessToken, state, session.asMessageSender()));
+  app.use('/', createTemplatesRouter(config.accessToken, config.wabaId));
+  app.use('/', createMessagesRouter({
+    accessToken: config.accessToken,
+    phoneNumberId: config.phoneNumberId,
+    state,
+    sender: session.asMessageSender(),
+  }));
   // Media routes LAST — /:mediaId is a catch-all parameter
   app.use('/', createMediaRouter(config.accessToken, state));
+
+  // Unknown paths: Graph answers 400 + code 100 rather than an HTML 404.
+  app.use((req: Request, res: Response) => {
+    sendMetaError(res, new MetaError({
+      code: 100,
+      type: 'GraphMethodException',
+      message: `Unsupported ${req.method.toLowerCase()} request.`,
+    }));
+  });
+
+  // Malformed JSON bodies and any other unhandled error → Graph-shaped error.
+  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof MetaError) {
+      sendMetaError(res, err);
+      return;
+    }
+    if (err?.type === 'entity.parse.failed') {
+      sendMetaError(res, invalidParam('Request body is not valid JSON.'));
+      return;
+    }
+    if (err?.type === 'entity.too.large') {
+      sendMetaError(res, invalidParam('Request body too large.'));
+      return;
+    }
+    sendMetaError(res, new MetaError({ code: 131000, httpStatus: 500, details: 'Internal error.' }));
+  });
 
   return app;
 }

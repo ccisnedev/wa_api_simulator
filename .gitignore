@@ -16,8 +16,8 @@ dist/
 # Baileys session credentials
 auth_info_baileys/
 
-# Media storage
-media/
+# Media storage (runtime directory only — src/media/ is source code)
+/media/
 
 # Simulator persisted state
 state.json
