@@ -1,11 +1,11 @@
 import { loadConfig } from './config.js';
 import { loadState, saveState } from './state/persistence.js';
 import { BaileysSession } from './baileys/session.js';
-import { normalizeInboundMessage } from './baileys/event-normalizer.js';
-import { resolvePhoneFromJid } from './baileys/jid-resolver.js';
 import type { LidResolver } from './baileys/jid-resolver.js';
-import { dispatchWebhook } from './webhooks/webhook-dispatcher.js';
-import { registerMedia } from './media/media-store.js';
+import { processInboundMessage } from './inbound/inbound-processor.js';
+import { StatusTracker } from './status/status-tracker.js';
+import { createWebhookSink } from './webhooks/sink.js';
+import { loadTemplatesFile } from './templates/templates.js';
 import { createApp } from './app.js';
 import pino from 'pino';
 
@@ -39,42 +39,46 @@ const persistInterval = setInterval(() => {
   saveState(state, STATE_FILE);
 }, 10_000);
 
-// ── 3. Create Baileys session ──
+// ── 3. Webhooks: inbound messages and delivery statuses ──
+if (config.templatesFile) {
+  const count = loadTemplatesFile(config.templatesFile);
+  logger.info('Loaded %d templates from %s', count, config.templatesFile);
+}
+
+const metadata = {
+  displayPhoneNumber: config.phoneNumber,
+  phoneNumberId: config.phoneNumberId,
+  wabaId: config.wabaId,
+};
+const sink = createWebhookSink(config, (payload) => {
+  logger.error({ payload }, 'Webhook not delivered after all retries — dropped');
+});
+const statusTracker = new StatusTracker({ state, metadata, sink });
+
+// ── 4. Create Baileys session ──
 const session = new BaileysSession({
   authDir: './auth_info_baileys',
   onInboundMessage: async (msg: any, lidResolver: LidResolver | null) => {
     try {
-      const rawJid = msg.key?.remoteJid;
-      const from = await resolvePhoneFromJid(rawJid, lidResolver);
-
-      if (from) {
-        state.recordInbound(from, Date.now());
-      }
-
-      const payload = normalizeInboundMessage(msg, {
-        phoneNumberId: config.phoneNumberId,
-        displayPhoneNumber: config.phoneNumber,
-        wabaId: config.wabaId,
-      }, undefined, from);
-
-      // Eager media download: if the message has media, download and register it
-      // (In a real Baileys session, we'd use downloadMediaMessage here)
-
-      if (config.callbackUrl && config.appSecret) {
-        await dispatchWebhook(payload, config.callbackUrl, config.appSecret);
-        logger.info('Webhook dispatched for message from %s', from);
+      const payload = await processInboundMessage(msg, lidResolver, { state, metadata, sink });
+      if (payload) {
+        logger.info('Webhook dispatched for message %s', payload.entry[0]?.changes[0]?.value.messages?.[0]?.id);
       }
     } catch (err) {
       logger.error(err, 'Failed to process inbound message');
     }
   },
   onStatusUpdate: async (update: any) => {
-    logger.info('Status update: %o', update);
+    if (update?.type !== 'messages.update') return;
+    try {
+      await statusTracker.handleBaileysUpdates(update.updates ?? []);
+    } catch (err) {
+      logger.error(err, 'Failed to process status update');
+    }
   },
 });
 
-// ── 4. Create Express app ──
-const app = createApp(config, state, session as any);
+const app = createApp(config, state, session, { statusTracker });
 
 // ── 5. Start server ──
 const server = app.listen(config.port, () => {

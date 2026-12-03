@@ -1,269 +1,321 @@
-import { randomUUID } from 'node:crypto';
-
-// ── Types for the normalized Meta-compatible webhook payload ──
-
-export interface InboundMetadata {
-  displayPhoneNumber: string;
-  phoneNumberId: string;
-  wabaId: string;
-}
-
-interface MetaContact {
-  profile: { name: string };
-  wa_id: string;
-}
-
-interface MetaMediaRef {
-  id: string;
-  mime_type: string;
-  sha256?: string;
-  caption?: string;
-  filename?: string;
-}
-
-interface MetaMessage {
-  id: string;
-  from: string;
-  timestamp: string;
-  type: string;
-  text?: { body: string };
-  image?: MetaMediaRef;
-  video?: MetaMediaRef;
-  audio?: MetaMediaRef;
-  document?: MetaMediaRef;
-  location?: { latitude: number; longitude: number };
-}
-
-interface MetaStatusEntry {
-  id: string;
-  recipient_id: string;
-  status: string;
-  timestamp: string;
-  conversation: { id: string; expiration_timestamp: string; origin: { type: string } };
-  pricing: { billable: boolean; pricing_model: string; category: string };
-}
-
-interface MetaWebhookPayload {
-  object: string;
-  entry: Array<{
-    id: string;
-    changes: Array<{
-      value: {
-        messaging_product: string;
-        metadata: { display_phone_number: string; phone_number_id: string };
-        contacts: MetaContact[];
-        messages: MetaMessage[];
-        statuses: MetaStatusEntry[];
-      };
-      field: string;
-    }>;
-  }>;
-}
-
-export interface StatusUpdateInput {
-  messageId: string;
-  recipientId: string;
-  status: 'delivered' | 'read';
-  timestamp: number;
-}
-
-// ── Helpers ──
-
-/** Extracts the raw phone number from a Baileys JID (strips @s.whatsapp.net and @lid). */
-function phoneFromJid(jid: string): string {
-  return jid.replace(/@s\.whatsapp\.net$/, '').replace(/@lid$/, '');
-}
-
-/** Generates a simulator message ID in Meta format: wamid.sim_{uuid}. */
-function generateSimWamid(): string {
-  return `wamid.sim_${randomUUID()}`;
-}
+import { webhookError } from '../meta/errors.js';
+import { encodeWamid, type WaKey } from '../meta/wamid.js';
+import {
+  buildMessageWebhook,
+  type BusinessMetadata,
+  type WebhookMessage,
+  type WebhookPayload,
+} from '../webhooks/payloads.js';
 
 /**
- * Determines the message type and extracts the appropriate content
- * from a Baileys WAMessage.message object.
+ * Baileys `WAMessage` → Cloud API `messages` webhook
+ * (https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages).
  */
-function extractMessageContent(
-  message: Record<string, any>,
-  mediaId?: string,
-): Pick<MetaMessage, 'type' | 'text' | 'image' | 'video' | 'audio' | 'document' | 'location'> {
-  // Text (conversation or extendedTextMessage)
-  if (message.conversation !== undefined || message.extendedTextMessage) {
-    const body = message.conversation ?? message.extendedTextMessage?.text ?? '';
-    return { type: 'text', text: { body } };
-  }
 
-  // Image
-  if (message.imageMessage) {
-    return {
-      type: 'image',
-      image: {
-        id: mediaId ?? '',
-        mime_type: message.imageMessage.mimetype ?? 'image/jpeg',
-        sha256: message.imageMessage.fileSha256?.toString('base64'),
-        caption: message.imageMessage.caption,
-      },
-    };
-  }
+export type InboundMetadata = BusinessMetadata;
 
-  // Video
-  if (message.videoMessage) {
-    return {
-      type: 'video',
-      video: {
-        id: mediaId ?? '',
-        mime_type: message.videoMessage.mimetype ?? 'video/mp4',
-        sha256: message.videoMessage.fileSha256?.toString('base64'),
-        caption: message.videoMessage.caption,
-      },
-    };
-  }
+/** Baileys message kinds that carry downloadable media, and the Cloud API type they map to. */
+export const MEDIA_KINDS = {
+  imageMessage: 'image',
+  videoMessage: 'video',
+  ptvMessage: 'video',
+  audioMessage: 'audio',
+  documentMessage: 'document',
+  stickerMessage: 'sticker',
+} as const;
+export type BaileysMediaKind = keyof typeof MEDIA_KINDS;
 
-  // Audio
-  if (message.audioMessage) {
-    return {
-      type: 'audio',
-      audio: {
-        id: mediaId ?? '',
-        mime_type: message.audioMessage.mimetype ?? 'audio/ogg; codecs=opus',
-        sha256: message.audioMessage.fileSha256?.toString('base64'),
-      },
-    };
-  }
+/** Result of downloading + registering inbound media (see the media layer). */
+export type InboundMedia =
+  | { ok: true; id: string; url: string; mimeType: string; sha256: string }
+  | { ok: false; code: number; details: string };
 
-  // Document
-  if (message.documentMessage) {
-    return {
-      type: 'document',
-      document: {
-        id: mediaId ?? '',
-        mime_type: message.documentMessage.mimetype ?? 'application/pdf',
-        sha256: message.documentMessage.fileSha256?.toString('base64'),
-        filename: message.documentMessage.fileName,
-      },
-    };
-  }
-
-  // Location
-  if (message.locationMessage) {
-    return {
-      type: 'location',
-      location: {
-        latitude: message.locationMessage.degreesLatitude,
-        longitude: message.locationMessage.degreesLongitude,
-      },
-    };
-  }
-
-  // Fallback — treat as text with empty body
-  return { type: 'text', text: { body: '' } };
+export interface NormalizeContext {
+  /** Resolved phone number (wa_id) of the sender. */
+  from: string;
+  /**
+   * Maps a quoted/reacted Baileys message id to the wamid the client knows and to its author.
+   * wa_api resolves its own outbound messages through the registry; anything else is encoded as an
+   * incoming message of this chat.
+   */
+  resolveReference?: (key: WaKey) => { id: string; from: string };
+  /** Media download result for media messages. */
+  media?: InboundMedia;
 }
 
-// ── Public API ──
+/** Wrappers that carry the real content one level down. */
+const WRAPPERS = [
+  'ephemeralMessage',
+  'viewOnceMessage',
+  'viewOnceMessageV2',
+  'viewOnceMessageV2Extension',
+  'documentWithCaptionMessage',
+  'editedMessage',
+  'deviceSentMessage',
+] as const;
+
+/** Keys that never represent user-visible content on their own. */
+const METADATA_KEYS = new Set(['messageContextInfo', 'senderKeyDistributionMessage']);
+
+/** Content that produces no webhook (protocol traffic, poll votes, pins, keep-in-chat...). */
+const SILENT_KEYS = new Set([
+  'protocolMessage',
+  'pollUpdateMessage',
+  'keepInChatMessage',
+  'pinInChatMessage',
+  'encReactionMessage',
+  'callLogMesssage',
+  'botInvokeMessage',
+]);
+
+export function unwrapMessage(message: Record<string, any> | null | undefined): Record<string, any> {
+  let current = message ?? {};
+  for (let depth = 0; depth < 5; depth++) {
+    const wrapper = WRAPPERS.find(w => current[w]?.message);
+    if (!wrapper) break;
+    current = current[wrapper].message;
+  }
+  return current;
+}
+
+/** First content key of a (unwrapped) Baileys message. */
+export function contentKey(message: Record<string, any>): string | undefined {
+  return Object.keys(message).find(k => !METADATA_KEYS.has(k) && message[k] !== null && message[k] !== undefined);
+}
+
+function toBase64(value: unknown): string | undefined {
+  if (!value) return undefined;
+  if (typeof value === 'string') return value;
+  try {
+    return Buffer.from(value as Uint8Array).toString('base64');
+  } catch {
+    return undefined;
+  }
+}
+
+function unixSeconds(value: unknown): string {
+  const n = typeof value === 'number' ? value : Number((value as any)?.low ?? value);
+  return String(Number.isFinite(n) && n > 0 ? n : Math.floor(Date.now() / 1000));
+}
+
+function snakeType(key: string): string {
+  return key.replace(/Message(V\d+)?$/, '').replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
+}
+
+/** Parses the vCard(s) WhatsApp exchanges into Cloud API contact objects. */
+export function parseVcard(vcard: string, displayName?: string): Record<string, any> {
+  const contact: Record<string, any> = {};
+  const name: Record<string, string> = {};
+  const phones: Record<string, string>[] = [];
+  const emails: Record<string, string>[] = [];
+  const urls: Record<string, string>[] = [];
+  for (const rawLine of vcard.split(/\r?\n/)) {
+    const idx = rawLine.indexOf(':');
+    if (idx < 0) continue;
+    const head = rawLine.slice(0, idx);
+    const value = rawLine.slice(idx + 1).replace(/\\([,;\\])/g, '$1').replace(/\\n/g, '\n');
+    const [prop, ...params] = head.split(';');
+    const upper = (prop ?? '').toUpperCase().replace(/^ITEM\d+\./, '');
+    const typeParam = params.find(p => /^type=/i.test(p))?.split('=')[1]?.toUpperCase();
+    switch (upper) {
+      case 'FN': name['formatted_name'] = value; break;
+      case 'N': {
+        const [last, first, middle, prefix, suffix] = value.split(';');
+        if (last) name['last_name'] = last;
+        if (first) name['first_name'] = first;
+        if (middle) name['middle_name'] = middle;
+        if (prefix) name['prefix'] = prefix;
+        if (suffix) name['suffix'] = suffix;
+        break;
+      }
+      case 'TEL': {
+        const waid = params.find(p => /^waid=/i.test(p))?.split('=')[1];
+        phones.push({ phone: value, ...(waid ? { wa_id: waid } : {}), ...(typeParam ? { type: typeParam } : {}) });
+        break;
+      }
+      case 'EMAIL': emails.push({ email: value, ...(typeParam ? { type: typeParam } : {}) }); break;
+      case 'URL': urls.push({ url: value, ...(typeParam ? { type: typeParam } : {}) }); break;
+      case 'ORG': {
+        const [company, department] = value.split(';');
+        contact['org'] = { ...(company ? { company } : {}), ...(department ? { department } : {}) };
+        break;
+      }
+      case 'TITLE': contact['org'] = { ...(contact['org'] ?? {}), title: value }; break;
+      case 'BDAY': contact['birthday'] = value; break;
+    }
+  }
+  if (!name['formatted_name'] && displayName) name['formatted_name'] = displayName;
+  contact['name'] = name;
+  if (phones.length) contact['phones'] = phones;
+  if (emails.length) contact['emails'] = emails;
+  if (urls.length) contact['urls'] = urls;
+  return contact;
+}
+
+function mediaObject(kind: BaileysMediaKind, content: Record<string, any>, media: InboundMedia | undefined): Record<string, any> {
+  const object: Record<string, any> = {};
+  if ((kind === 'imageMessage' || kind === 'videoMessage' || kind === 'documentMessage') && content['caption']) {
+    object['caption'] = content['caption'];
+  }
+  if (kind === 'documentMessage') object['filename'] = content['fileName'] ?? content['title'] ?? 'document';
+  object['mime_type'] = (media?.ok ? media.mimeType : undefined) ?? content['mimetype'] ?? 'application/octet-stream';
+  object['sha256'] = toBase64(content['fileSha256']) ?? (media?.ok ? Buffer.from(media.sha256, 'hex').toString('base64') : undefined);
+  if (media?.ok) {
+    object['id'] = media.id;
+    object['url'] = media.url;
+  }
+  if (kind === 'audioMessage') object['voice'] = Boolean(content['ptt']);
+  if (kind === 'stickerMessage') object['animated'] = Boolean(content['isAnimated']);
+  return object;
+}
+
+function unsupported(message: WebhookMessage, type: string, code = 131051, details = 'Message type is currently not supported.'): WebhookMessage {
+  for (const k of Object.keys(message)) {
+    if (!['from', 'id', 'timestamp', 'context'].includes(k)) delete message[k];
+  }
+  message.type = 'unsupported';
+  message['unsupported'] = { type };
+  message.errors = [webhookError(code, details)];
+  delete message.errors[0]!.href;
+  return message;
+}
 
 /**
- * Transforms a Baileys WAMessage into the exact Meta webhook payload structure (§5.1 of spec).
- * This is the core normalization that makes consumers unable to distinguish
- * between the simulator and Meta's real API.
+ * Converts a Baileys message into a Cloud API webhook message object.
+ * Returns null for traffic Meta would not report (protocol messages, poll votes...).
+ */
+export function toWebhookMessage(waMessage: any, ctx: NormalizeContext): WebhookMessage | null {
+  const chatJid: string = waMessage.key?.remoteJid ?? '';
+  const key: WaKey = { remoteJid: chatJid, id: String(waMessage.key?.id ?? ''), fromMe: false };
+  const resolveReference = ctx.resolveReference ?? ((k: WaKey) => ({ id: encodeWamid(k), from: ctx.from }));
+  const message: WebhookMessage = {
+    from: ctx.from,
+    id: encodeWamid(key),
+    timestamp: unixSeconds(waMessage.messageTimestamp),
+    type: 'text',
+  };
+
+  const content = unwrapMessage(waMessage.message);
+  const kind = contentKey(content);
+  if (!kind || SILENT_KEYS.has(kind)) return null;
+  const inner = content[kind] ?? {};
+
+  // Reply / forward context, present on any content type through contextInfo.
+  const contextInfo = typeof inner === 'object' ? inner.contextInfo : undefined;
+  if (contextInfo?.stanzaId) {
+    // 1:1 chats only: the participant of a quoted message is implied by the chat.
+    const quoted = resolveReference({ remoteJid: chatJid, id: String(contextInfo.stanzaId), fromMe: false });
+    message.context = { from: quoted.from, id: quoted.id };
+  }
+  if (contextInfo?.isForwarded) {
+    const score = Number(contextInfo.forwardingScore ?? 1);
+    message.context = { ...(message.context ?? {}), ...(score > 5 ? { frequently_forwarded: true } : { forwarded: true }) };
+  }
+
+  switch (kind) {
+    case 'conversation':
+      message.type = 'text';
+      message['text'] = { body: String(content['conversation'] ?? '') };
+      return message;
+
+    case 'extendedTextMessage':
+      message.type = 'text';
+      message['text'] = { body: String(inner.text ?? '') };
+      return message;
+
+    case 'imageMessage':
+    case 'videoMessage':
+    case 'ptvMessage':
+    case 'audioMessage':
+    case 'documentMessage':
+    case 'stickerMessage': {
+      const type = MEDIA_KINDS[kind];
+      if (ctx.media && !ctx.media.ok) {
+        return unsupported(message, type, ctx.media.code, ctx.media.details);
+      }
+      message.type = type;
+      message[type] = mediaObject(kind, inner, ctx.media);
+      return message;
+    }
+
+    case 'locationMessage':
+    case 'liveLocationMessage':
+      message.type = 'location';
+      message['location'] = {
+        latitude: inner.degreesLatitude,
+        longitude: inner.degreesLongitude,
+        ...(inner.name ? { name: inner.name } : {}),
+        ...(inner.address ? { address: inner.address } : {}),
+        ...(inner.url ? { url: inner.url } : {}),
+      };
+      return message;
+
+    case 'contactMessage':
+      message.type = 'contacts';
+      message['contacts'] = [parseVcard(String(inner.vcard ?? ''), inner.displayName)];
+      return message;
+
+    case 'contactsArrayMessage':
+      message.type = 'contacts';
+      message['contacts'] = (inner.contacts ?? []).map((c: any) => parseVcard(String(c.vcard ?? ''), c.displayName));
+      return message;
+
+    case 'reactionMessage': {
+      const reacted = inner.key ?? {};
+      const reactedKey: WaKey = { remoteJid: chatJid, id: String(reacted.id ?? ''), fromMe: false };
+      message.type = 'reaction';
+      message['reaction'] = {
+        message_id: resolveReference(reactedKey).id,
+        ...(inner.text ? { emoji: inner.text } : {}),
+      };
+      delete message.context;
+      return message;
+    }
+
+    case 'buttonsResponseMessage':
+      message.type = 'interactive';
+      message['interactive'] = {
+        type: 'button_reply',
+        button_reply: { id: String(inner.selectedButtonId ?? ''), title: String(inner.selectedDisplayText ?? '') },
+      };
+      return message;
+
+    case 'listResponseMessage':
+      message.type = 'interactive';
+      message['interactive'] = {
+        type: 'list_reply',
+        list_reply: {
+          id: String(inner.singleSelectReply?.selectedRowId ?? ''),
+          title: String(inner.title ?? ''),
+          ...(inner.description ? { description: inner.description } : {}),
+        },
+      };
+      return message;
+
+    case 'templateButtonReplyMessage':
+      message.type = 'button';
+      message['button'] = { payload: String(inner.selectedId ?? ''), text: String(inner.selectedDisplayText ?? '') };
+      return message;
+
+    default:
+      return unsupported(message, snakeType(kind));
+  }
+}
+
+/**
+ * Builds the full `messages` webhook for an inbound Baileys message, or null when Meta would not
+ * notify it.
  */
 export function normalizeInboundMessage(
   waMessage: any,
   metadata: InboundMetadata,
-  mediaId?: string,
-  resolvedFrom?: string,
-): MetaWebhookPayload {
-  const from = resolvedFrom ?? phoneFromJid(waMessage.key.remoteJid);
-  const timestamp = String(
-    typeof waMessage.messageTimestamp === 'number'
-      ? waMessage.messageTimestamp
-      : Math.floor(Date.now() / 1000),
+  ctx: NormalizeContext,
+): WebhookPayload | null {
+  const message = toWebhookMessage(waMessage, ctx);
+  if (!message) return null;
+  return buildMessageWebhook(
+    metadata,
+    { profile: { name: String(waMessage.pushName ?? '') }, wa_id: ctx.from },
+    message,
   );
-  const profileName = waMessage.pushName ?? 'Unknown';
-  const content = extractMessageContent(waMessage.message ?? {}, mediaId);
-
-  return {
-    object: 'whatsapp_business_account',
-    entry: [
-      {
-        id: metadata.wabaId,
-        changes: [
-          {
-            value: {
-              messaging_product: 'whatsapp',
-              metadata: {
-                display_phone_number: metadata.displayPhoneNumber,
-                phone_number_id: metadata.phoneNumberId,
-              },
-              contacts: [
-                {
-                  profile: { name: profileName },
-                  wa_id: from,
-                },
-              ],
-              messages: [
-                {
-                  id: generateSimWamid(),
-                  from,
-                  timestamp,
-                  ...content,
-                },
-              ],
-              statuses: [],
-            },
-            field: 'messages',
-          },
-        ],
-      },
-    ],
-  };
-}
-
-/**
- * Produces a Meta-compatible status update webhook payload (§5.2 of spec).
- * Dispatched when Baileys confirms message delivery or read receipt.
- */
-export function normalizeStatusUpdate(
-  input: StatusUpdateInput,
-  metadata: InboundMetadata,
-): MetaWebhookPayload {
-  return {
-    object: 'whatsapp_business_account',
-    entry: [
-      {
-        id: metadata.wabaId,
-        changes: [
-          {
-            value: {
-              messaging_product: 'whatsapp',
-              metadata: {
-                display_phone_number: metadata.displayPhoneNumber,
-                phone_number_id: metadata.phoneNumberId,
-              },
-              contacts: [],
-              messages: [],
-              statuses: [
-                {
-                  id: input.messageId,
-                  recipient_id: input.recipientId,
-                  status: input.status,
-                  timestamp: String(input.timestamp),
-                  conversation: {
-                    id: `sim_conv_${randomUUID()}`,
-                    expiration_timestamp: String(input.timestamp + 86400),
-                    origin: { type: 'service' },
-                  },
-                  pricing: {
-                    billable: false,
-                    pricing_model: 'CBP',
-                    category: 'service',
-                  },
-                },
-              ],
-            },
-            field: 'messages',
-          },
-        ],
-      },
-    ],
-  };
 }

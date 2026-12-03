@@ -26,8 +26,9 @@ class MockSocket {
   user = { id: '51999000000@s.whatsapp.net', name: 'Test Simulator' };
   end = vi.fn(async () => {});
   logout = vi.fn(async () => {});
-  sendMessage = vi.fn(async () => ({ key: { id: 'mock_msg_id' }, status: 1 }));
+  sendMessage = vi.fn(async (jid: string, content: any) => ({ key: { remoteJid: jid, id: 'mock_msg_id', fromMe: true }, message: content, status: 1 }));
   sendPresenceUpdate = vi.fn(async () => {});
+  readMessages = vi.fn(async () => {});
   signalRepository = { lidMapping: mockLidMapping };
   ev = new EventEmitter();
 }
@@ -100,9 +101,11 @@ describe('BaileysSession', () => {
     expect(provider.phoneNumber).toBeTypeOf('function');
   });
 
-  it('exposes the message sender interface', () => {
-    const messageSender = session.asMessageSender();
-    expect(messageSender.sendTextMessage).toBeTypeOf('function');
+  it('exposes the message gateway interface', () => {
+    const gateway = session.asGateway();
+    expect(gateway.send).toBeTypeOf('function');
+    expect(gateway.markRead).toBeTypeOf('function');
+    expect(gateway.sendTyping).toBeTypeOf('function');
   });
 
   it('connect() resolves without throwing', async () => {
@@ -188,18 +191,63 @@ describe('BaileysSession', () => {
     );
   });
 
-  it('uses the LID mapping for outbound messages when available', async () => {
+  it('uses the LID mapping for outbound messages and returns the sent key', async () => {
     await session.connect();
     await new Promise(resolve => setTimeout(resolve, 50));
 
     mockLidMapping.getLIDForPN.mockResolvedValueOnce('10000000000001@lid');
 
-    const sender = session.asMessageSender();
-    await sender.sendTextMessage('51999000101', 'hola');
+    const key = await session.asGateway().send('51999000101', { text: 'hola' });
 
     const sock = session.socket() as any;
     expect(mockLidMapping.getLIDForPN).toHaveBeenCalledWith('51999000101@s.whatsapp.net');
-    expect(sock.sendMessage).toHaveBeenCalledWith('10000000000001@lid', { text: 'hola' });
+    expect(sock.sendMessage).toHaveBeenCalledWith('10000000000001@lid', { text: 'hola' }, undefined);
+    expect(key).toEqual({ remoteJid: '10000000000001@lid', id: 'mock_msg_id', fromMe: true });
+  });
+
+  it('rejects sends with "Session not connected" while disconnected', async () => {
+    await expect(session.asGateway().send('51999000101', { text: 'hola' })).rejects.toThrow('Session not connected');
+  });
+
+  it('quotes the cached original message when replying with context', async () => {
+    await session.connect();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const sock = session.socket() as any;
+    const inbound = {
+      key: { remoteJid: '51999000001@s.whatsapp.net', fromMe: false, id: 'IN-1' },
+      message: { conversation: 'hola' },
+    };
+    sock.ev.emit('messages.upsert', { messages: [inbound], type: 'notify' });
+
+    await session.asGateway().send('51999000001', { text: 'respuesta' }, {
+      quoted: { remoteJid: '51999000001@s.whatsapp.net', id: 'IN-1', fromMe: false },
+    });
+    expect(sock.sendMessage.mock.calls[0][2]).toEqual({ quoted: inbound });
+
+    await session.asGateway().send('51999000001', { text: 'otra' }, {
+      quoted: { remoteJid: '51999000001@s.whatsapp.net', id: 'UNKNOWN', fromMe: false },
+    });
+    expect(sock.sendMessage.mock.calls[1][2].quoted.key.id).toBe('UNKNOWN');
+  });
+
+  it('marks messages as read and shows the typing indicator, pausing it after 25 s', async () => {
+    await session.connect();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const sock = session.socket() as any;
+    const key = { remoteJid: '51999000001@s.whatsapp.net', id: 'IN-1', fromMe: false };
+
+    await session.asGateway().markRead(key);
+    expect(sock.readMessages).toHaveBeenCalledWith([key]);
+
+    vi.useFakeTimers();
+    try {
+      await session.asGateway().sendTyping(key);
+      expect(sock.sendPresenceUpdate).toHaveBeenCalledWith('composing', '51999000001@s.whatsapp.net');
+      vi.advanceTimersByTime(25_000);
+      expect(sock.sendPresenceUpdate).toHaveBeenCalledWith('paused', '51999000001@s.whatsapp.net');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('forwards message updates to onStatusUpdate', async () => {

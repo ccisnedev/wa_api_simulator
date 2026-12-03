@@ -4,13 +4,14 @@ import makeWASocket, {
   Browsers,
   fetchLatestBaileysVersion,
 } from '@whiskeysockets/baileys';
-import type { WASocket, BaileysEventMap, ConnectionState } from '@whiskeysockets/baileys';
+import type { WASocket, BaileysEventMap, ConnectionState, WAMessage } from '@whiskeysockets/baileys';
 import type { Boom } from '@hapi/boom';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import pino from 'pino';
 import type { SessionStatusProvider } from '../routes/health.route.js';
-import type { MessageSender } from '../routes/messages.route.js';
+import type { MessageGateway, OutboundContent } from '../outbound/gateway.js';
+import type { WaKey } from '../meta/wamid.js';
 import type { LidResolver } from './jid-resolver.js';
 
 export interface BaileysSessionConfig {
@@ -24,6 +25,16 @@ interface OutboundLidResolver {
 }
 
 const MAX_RECONNECT_ATTEMPTS = 5;
+
+/** Messages kept in memory so `context.message_id` replies can quote the original content. */
+const MESSAGE_CACHE_SIZE = 2000;
+
+/** WhatsApp clears the typing indicator after 25 s; wa_api sends "paused" at the same point. */
+export const TYPING_TIMEOUT_MS = 25_000;
+
+function isUnavailableError(error: unknown): boolean {
+  return error instanceof Error && /session not connected|connection closed|stream errored/i.test(error.message);
+}
 
 /**
  * Manages the Baileys WhatsApp Web session lifecycle:
@@ -45,6 +56,8 @@ export class BaileysSession {
   private readonly config: BaileysSessionConfig;
   private readonly logger = pino({ level: 'silent' });
   private readonly appLogger = pino({ transport: { target: 'pino-pretty' } });
+  private readonly messageCache = new Map<string, WAMessage>();
+  private readonly typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(config: BaileysSessionConfig) {
     this.config = config;
@@ -99,6 +112,7 @@ export class BaileysSession {
       const lidResolver: LidResolver | null =
         (this.sock as any)?.signalRepository?.lidMapping ?? null;
       for (const msg of event.messages) {
+        this.cacheMessage(msg);
         if (msg.key.fromMe) continue;
         this.config.onInboundMessage(msg, lidResolver);
       }
@@ -182,37 +196,120 @@ export class BaileysSession {
     };
   }
 
-  /** Adapter so Express routes can send messages without coupling to Baileys. */
-  asMessageSender(): MessageSender {
+  /**
+   * Adapter so Express routes can talk to WhatsApp without coupling to Baileys
+   * (send any content, mark as read, typing indicator).
+   */
+  asGateway(): MessageGateway {
     return {
-      sendTextMessage: async (phoneNumber: string, text: string) => {
-        if (!this.sock || !this.connected) {
-          throw new Error('Session not connected');
-        }
-
-        const jid = await this.resolveOutboundJid(phoneNumber);
-        try {
-          this.appLogger.info({ phoneNumber, jid }, 'Dispatching outbound WhatsApp message');
-          const result = await this.sock.sendMessage(jid, { text });
-          this.appLogger.info(
-            { phoneNumber, jid, messageId: result?.key?.id },
-            'Outbound WhatsApp message accepted by Baileys',
-          );
-        } catch (error) {
-          if (
-            error instanceof Error &&
-            /session not connected|connection closed|stream errored/i.test(
-              error.message,
-            )
-          ) {
-            this.connected = false;
-            throw new Error('Session not connected');
-          }
-
-          throw error;
-        }
-      },
+      send: (waId, content, options) => this.sendContent(waId, content, options?.quoted),
+      markRead: key => this.markRead(key),
+      sendTyping: key => this.sendTyping(key),
     };
+  }
+
+  private requireSocket(): WASocket {
+    if (!this.sock || !this.connected) {
+      throw new Error('Session not connected');
+    }
+    return this.sock;
+  }
+
+  private async sendContent(phoneNumber: string, content: OutboundContent, quoted?: WaKey): Promise<WaKey> {
+    const sock = this.requireSocket();
+    const jid = await this.resolveOutboundJid(phoneNumber);
+    try {
+      this.clearTyping(jid);
+      const options = quoted ? { quoted: this.quotedMessage(quoted) } : undefined;
+      this.appLogger.info({ phoneNumber, jid }, 'Dispatching outbound WhatsApp message');
+      const result = await sock.sendMessage(jid, content, options);
+      if (!result?.key?.id) {
+        throw new Error('Baileys did not return a message key');
+      }
+      this.cacheMessage(result);
+      this.appLogger.info({ phoneNumber, jid, messageId: result.key.id }, 'Outbound WhatsApp message accepted by Baileys');
+      return {
+        remoteJid: result.key.remoteJid ?? jid,
+        id: result.key.id,
+        fromMe: true,
+      };
+    } catch (error) {
+      throw this.translateError(error);
+    }
+  }
+
+  private async markRead(key: WaKey): Promise<void> {
+    const sock = this.requireSocket();
+    try {
+      await sock.readMessages([{
+        remoteJid: key.remoteJid,
+        id: key.id,
+        fromMe: false,
+        ...(key.participant ? { participant: key.participant } : {}),
+      }]);
+    } catch (error) {
+      throw this.translateError(error);
+    }
+  }
+
+  private async sendTyping(key: WaKey): Promise<void> {
+    const sock = this.requireSocket();
+    const jid = key.remoteJid;
+    try {
+      await sock.sendPresenceUpdate('composing', jid);
+    } catch (error) {
+      throw this.translateError(error);
+    }
+    this.clearTyping(jid, false);
+    const timer = setTimeout(() => {
+      this.typingTimers.delete(jid);
+      this.sock?.sendPresenceUpdate('paused', jid).catch(() => {});
+    }, TYPING_TIMEOUT_MS);
+    timer.unref?.();
+    this.typingTimers.set(jid, timer);
+  }
+
+  /** Stops a pending typing indicator (a reply clears it, as on WhatsApp). */
+  private clearTyping(jid: string, sendPaused = false): void {
+    const timer = this.typingTimers.get(jid);
+    if (!timer) return;
+    clearTimeout(timer);
+    this.typingTimers.delete(jid);
+    if (sendPaused) this.sock?.sendPresenceUpdate('paused', jid).catch(() => {});
+  }
+
+  private translateError(error: unknown): unknown {
+    if (isUnavailableError(error)) {
+      this.connected = false;
+      return new Error('Session not connected');
+    }
+    return error;
+  }
+
+  private cacheMessage(message: WAMessage): void {
+    const id = message?.key?.id;
+    if (!id) return;
+    this.messageCache.delete(id);
+    this.messageCache.set(id, message);
+    if (this.messageCache.size > MESSAGE_CACHE_SIZE) {
+      const oldest = this.messageCache.keys().next().value;
+      if (oldest !== undefined) this.messageCache.delete(oldest);
+    }
+  }
+
+  /** WAMessage to quote: the cached original when available, otherwise a key-only stub. */
+  private quotedMessage(key: WaKey): WAMessage {
+    const cached = this.messageCache.get(key.id);
+    if (cached) return cached;
+    return {
+      key: {
+        remoteJid: key.remoteJid,
+        id: key.id,
+        fromMe: key.fromMe,
+        ...(key.participant ? { participant: key.participant } : {}),
+      },
+      message: { conversation: '' },
+    } as WAMessage;
   }
 
   /**

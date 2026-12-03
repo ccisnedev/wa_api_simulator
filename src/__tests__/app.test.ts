@@ -13,7 +13,11 @@ function createMockSession(): DashboardSession {
     getDashboardStatus: () => 'connected',
     getStatusMessage: () => '',
     asStatusProvider: () => ({ isConnected: () => true, phoneNumber: () => '51999000000' }),
-    asMessageSender: () => ({ sendTextMessage: vi.fn(async () => {}) }),
+    asGateway: () => ({
+      send: vi.fn(async (waId: string) => ({ remoteJid: `${waId}@s.whatsapp.net`, id: '3EB0AAAA', fromMe: true })),
+      markRead: vi.fn(async () => {}),
+      sendTyping: vi.fn(async () => {}),
+    }),
   } as any;
 }
 

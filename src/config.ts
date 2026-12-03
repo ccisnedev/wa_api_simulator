@@ -15,6 +15,8 @@ export interface SimulatorConfig {
   appSecret: string | undefined;
   mediaDir: string;
   mediaMaxSizeMb: number;
+  /** Optional JSON file with extra message templates (Meta template format). */
+  templatesFile: string | undefined;
 }
 
 function requireEnv(name: string): string {
@@ -41,5 +43,6 @@ export function loadConfig(): SimulatorConfig {
     appSecret: process.env['APP_SECRET'] || undefined,
     mediaDir: process.env['MEDIA_DIR'] ?? './media',
     mediaMaxSizeMb: parseInt(process.env['MEDIA_MAX_SIZE_MB'] ?? '100', 10),
+    templatesFile: process.env['TEMPLATES_FILE'] || undefined,
   };
 }
