@@ -1,8 +1,6 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
-import { randomUUID } from 'node:crypto';
 import { createAuthTokenMiddleware } from '../middleware/auth-token.js';
-import { resolveTemplate, findTemplate } from '../templates/templates.js';
 import type { SimulatorState } from '../state/simulator-state.js';
 import {
   MetaError,
@@ -13,36 +11,22 @@ import {
   unknownObject,
 } from '../meta/errors.js';
 import { normalizePhoneNumber } from '../meta/phone.js';
+import { decodeWamid, encodeWamid, newBaileysStyleId } from '../meta/wamid.js';
+import { buildSendPlan, type MediaResolver } from '../outbound/build-message.js';
+import { isSessionUnavailable, type MessageGateway } from '../outbound/gateway.js';
+import type { StatusTracker } from '../status/status-tracker.js';
 
-/**
- * Abstraction over Baileys' sendMessage — allows testing without a real WhatsApp connection.
- * In production, this calls sock.sendMessage(jid, { text }).
- */
-export interface MessageSender {
-  sendTextMessage(phoneNumber: string, text: string): Promise<void>;
-}
+export type { MessageGateway } from '../outbound/gateway.js';
 
 export interface MessagesRouterDeps {
   accessToken: string;
   /** Business phone number id; requests to any other id get Graph's "unknown object" error. */
   phoneNumberId: string;
   state: SimulatorState;
-  sender: MessageSender;
-}
-
-/** Generates a simulator message ID in Meta's wamid format. */
-function generateWamid(): string {
-  return `wamid.sim_${randomUUID()}`;
-}
-
-function isSessionUnavailable(error: unknown): boolean {
-  if (!(error instanceof Error)) {
-    return false;
-  }
-
-  return /session not connected|connection closed|stream errored/i.test(
-    error.message,
-  );
+  gateway: MessageGateway;
+  statusTracker: StatusTracker;
+  /** Resolves `{id}` / `{link}` media objects. Absent → media messages answer 131051. */
+  resolveMedia?: MediaResolver;
 }
 
 /** wa_api-specific: the bridge session is down. Meta-shaped (131000) but retryable (503). */
@@ -54,100 +38,130 @@ export function sessionUnavailableError(): MetaError {
   });
 }
 
-function dispatchFailureError(): MetaError {
-  return new MetaError({ code: 131000, httpStatus: 500, details: 'Failed to dispatch WhatsApp message.' });
-}
-
-async function dispatchMessage(sender: MessageSender, phoneNumber: string, text: string): Promise<void> {
-  try {
-    await sender.sendTextMessage(phoneNumber, text);
-  } catch (error) {
-    throw isSessionUnavailable(error) ? sessionUnavailableError() : dispatchFailureError();
-  }
-}
-
-function sendAccepted(res: Response, input: string, waId: string): void {
-  res.json({
-    messaging_product: 'whatsapp',
-    contacts: [{ input, wa_id: waId }],
-    messages: [{ id: generateWamid() }],
+function bridgeError(error: unknown): MetaError {
+  if (error instanceof MetaError) return error;
+  if (isSessionUnavailable(error)) return sessionUnavailableError();
+  return new MetaError({
+    code: 131000,
+    httpStatus: 500,
+    details: `Failed to dispatch WhatsApp message${error instanceof Error ? `: ${error.message}` : ''}.`,
   });
 }
 
+/** Fire-and-forget for webhook work that must not delay the HTTP response. */
+function background(task: () => Promise<unknown>): void {
+  try {
+    task().catch(() => {});
+  } catch {
+    /* never let webhook bookkeeping break the HTTP response */
+  }
+}
+
 /**
- * POST /{phone-number-id}/messages — Cloud API send endpoint.
+ * POST /{phone-number-id}/messages — Cloud API Messages endpoint.
  *
- * Validates the common envelope like Meta (`messaging_product`, `to`, `recipient_type`, `type`)
- * and answers with Graph-shaped errors. Message types are handled below.
+ * - Send: text, template, reaction, location, contacts, image/video/audio/document/sticker
+ *   (when a media resolver is wired), with `context.message_id` for quoted replies.
+ *   Answers `{ messaging_product, contacts: [{ input, wa_id }], messages: [{ id }] }` and later emits
+ *   `statuses` webhooks (sent → delivered → read, or failed).
+ * - Mark as read (+ typing indicator): `{ messaging_product, status: "read", message_id,
+ *   typing_indicator?: { type: "text" } }` → `{ success: true }`.
+ *
+ * Like Meta, a free-form message outside the customer service window is accepted (200 + wamid)
+ * and then reported as `failed` with error 131047 through the statuses webhook.
  */
 export function createMessagesRouter(deps: MessagesRouterDeps): Router {
-  const { accessToken, phoneNumberId, state, sender } = deps;
+  const { accessToken, phoneNumberId, state, gateway, statusTracker } = deps;
   const router = Router();
   const authMiddleware = createAuthTokenMiddleware(accessToken);
+
+  async function markAsRead(body: Record<string, any>, res: Response): Promise<void> {
+    if (!body['message_id']) throw missingParam('message_id');
+    const key = decodeWamid(body['message_id']);
+    if (!key || key.fromMe) {
+      throw invalidParamValue(`Invalid message_id: ${String(body['message_id'])}`);
+    }
+    const typing = body['typing_indicator'];
+    if (typing !== undefined && typing?.type !== 'text') {
+      throw invalidParam('Param typing_indicator[type] must be text.');
+    }
+    try {
+      await gateway.markRead(key);
+      if (typing) await gateway.sendTyping(key);
+    } catch (error) {
+      throw bridgeError(error);
+    }
+    res.json({ success: true });
+  }
+
+  async function send(body: Record<string, any>, res: Response): Promise<void> {
+    if (body['recipient_type'] !== undefined && body['recipient_type'] !== 'individual') {
+      throw invalidParamValue('wa_api only supports recipient_type "individual" (no Groups API).');
+    }
+    if (body['to'] === undefined || body['to'] === '') {
+      if (body['recipient']) {
+        throw invalidParamValue('wa_api does not support business-scoped user IDs (recipient); use to.');
+      }
+      throw missingParam('to');
+    }
+    const waId = normalizePhoneNumber(body['to']);
+    if (!waId) throw invalidParamValue(`Invalid recipient phone number: ${String(body['to'])}`);
+
+    const plan = await buildSendPlan(body, deps.resolveMedia ? { resolveMedia: deps.resolveMedia } : {});
+    const bizOpaque = typeof body['biz_opaque_callback_data'] === 'string' ? body['biz_opaque_callback_data'] : undefined;
+
+    const respond = (wamid: string) => {
+      res.json({
+        messaging_product: 'whatsapp',
+        contacts: [{ input: String(body['to']), wa_id: waId }],
+        messages: [plan.isTemplate ? { id: wamid, message_status: 'accepted' } : { id: wamid }],
+      });
+    };
+
+    if (plan.requiresWindow && !state.isWithin24hWindow(waId)) {
+      // Meta accepts the request and reports the failure asynchronously.
+      const wamid = encodeWamid({ remoteJid: `${waId}@s.whatsapp.net`, id: newBaileysStyleId(), fromMe: true });
+      respond(wamid);
+      background(() => statusTracker.reportFailed(
+        wamid,
+        waId,
+        131047,
+        'Message failed to send because more than 24 hours have passed since the customer last replied to this number.',
+        bizOpaque,
+      ));
+      return;
+    }
+
+    let sentKey;
+    try {
+      sentKey = await gateway.send(waId, plan.content, plan.quoted ? { quoted: plan.quoted } : undefined);
+    } catch (error) {
+      throw bridgeError(error);
+    }
+    const wamid = encodeWamid(sentKey);
+    respond(wamid);
+    background(() => statusTracker.registerSent(sentKey.id, wamid, waId, plan.category, bizOpaque));
+  }
 
   router.post('/:phoneNumberId/messages', authMiddleware, async (req: Request, res: Response) => {
     try {
       if (req.params['phoneNumberId'] !== phoneNumberId) {
         throw unknownObject('post', String(req.params['phoneNumberId']));
       }
-
       const body = (req.body ?? {}) as Record<string, any>;
       if (body['messaging_product'] === undefined) throw missingParam('messaging_product');
       if (body['messaging_product'] !== 'whatsapp') {
         throw invalidParam('Param messaging_product must be whatsapp.');
       }
-      if (body['recipient_type'] !== undefined && body['recipient_type'] !== 'individual') {
-        throw invalidParamValue('wa_api only supports recipient_type "individual".');
-      }
-      if (body['to'] === undefined || body['to'] === '') throw missingParam('to');
-      const waId = normalizePhoneNumber(body['to']);
-      if (!waId) throw invalidParamValue(`Invalid recipient phone number: ${String(body['to'])}`);
 
-      const type = body['type'] ?? 'text';
-
-      // ── Text message ──
-      if (type === 'text') {
-        const text = body['text'];
-        if (typeof text?.body !== 'string' || text.body.length === 0) throw missingParam('text[body]');
-        if (!state.isWithin24hWindow(waId)) {
-          throw new MetaError({
-            code: 131047,
-            details: 'Message failed to send because more than 24 hours have passed since the customer last replied to this number.',
-          });
-        }
-        await dispatchMessage(sender, waId, text.body);
-        sendAccepted(res, String(body['to']), waId);
+      if (body['status'] !== undefined) {
+        if (body['status'] !== 'read') throw invalidParam('Param status must be read.');
+        await markAsRead(body, res);
         return;
       }
-
-      // ── Template message ──
-      if (type === 'template') {
-        const template = body['template'];
-        if (!template?.name) throw missingParam('template[name]');
-        const found = findTemplate(template.name);
-        if (!found) {
-          throw new MetaError({
-            code: 132001,
-            details: `template name (${template.name}) does not exist in ${template.language?.code ?? 'the requested language'}`,
-          });
-        }
-
-        const bodyComponent = template.components?.find((c: any) => c.type === 'body');
-        const params = bodyComponent?.parameters?.map((p: any) => p.text) ?? [];
-
-        const resolvedText = resolveTemplate(template.name, params);
-        await dispatchMessage(sender, waId, resolvedText);
-        sendAccepted(res, String(body['to']), waId);
-        return;
-      }
-
-      throw new MetaError({ code: 131051, details: `Unsupported message type: ${String(type)}` });
+      await send(body, res);
     } catch (error) {
-      if (error instanceof MetaError) {
-        sendMetaError(res, error);
-        return;
-      }
-      sendMetaError(res, dispatchFailureError());
+      sendMetaError(res, bridgeError(error));
     }
   });
 
