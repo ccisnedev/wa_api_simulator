@@ -26,7 +26,7 @@ describe('GET /:wabaId/message_templates', () => {
 
   function buildApp() {
     const app = express();
-    app.use('/', createTemplatesRouter(TOKEN));
+    app.use('/', createTemplatesRouter(TOKEN, 'sim_waba_001'));
     return app;
   }
 
@@ -68,5 +68,14 @@ describe('GET /:wabaId/message_templates', () => {
     const { status } = await injectGet(app, '/sim_waba_001/message_templates', 'wrong');
 
     expect(status).toBe(401);
+  });
+
+  it('answers the Graph unknown-object error (code 100) for a different WABA id', async () => {
+    const app = buildApp();
+    const { status, body } = await injectGet(app, '/other_waba/message_templates', TOKEN);
+
+    expect(status).toBe(400);
+    expect(body.error.code).toBe(100);
+    expect(body.error.type).toBe('GraphMethodException');
   });
 });

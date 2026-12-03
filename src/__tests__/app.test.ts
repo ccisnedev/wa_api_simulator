@@ -92,4 +92,69 @@ describe('createApp', () => {
     expect(status).toBe(200);
     expect(body.status).toBe('connected');
   });
+
+  describe('Graph API version prefix', () => {
+    async function request(app: any, path: string, init: RequestInit = {}) {
+      const { createServer } = await import('node:http');
+      return new Promise<{ status: number; body: any }>((resolve, reject) => {
+        const server = createServer(app);
+        server.listen(0, '127.0.0.1', () => {
+          const addr = server.address() as { port: number };
+          fetch(`http://127.0.0.1:${addr.port}${path}`, init)
+            .then(async (res) => {
+              const text = await res.text();
+              let body: any = text;
+              try { body = JSON.parse(text); } catch { /* not json */ }
+              server.close();
+              resolve({ status: res.status, body });
+            })
+            .catch((err) => { server.close(); reject(err); });
+        });
+      });
+    }
+
+    const auth = { Authorization: 'Bearer test_token' };
+
+    it.each(['/v27.0/789012/message_templates', '/v19.0/789012/message_templates', '/789012/message_templates'])(
+      'routes %s to the templates endpoint',
+      async (path) => {
+        const app = createApp(config, new SimulatorState(), createMockSession());
+        const { status, body } = await request(app, path, { headers: auth });
+        expect(status).toBe(200);
+        expect(body.data).toBeDefined();
+      },
+    );
+
+    it('accepts POST /vNN.N/{phone-number-id}/messages', async () => {
+      const state = new SimulatorState();
+      state.recordInbound('51999000001', Date.now());
+      const app = createApp(config, state, createMockSession());
+      const { status, body } = await request(app, '/v27.0/123456/messages', {
+        method: 'POST',
+        headers: { ...auth, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messaging_product: 'whatsapp', to: '51999000001', type: 'text', text: { body: 'hi' } }),
+      });
+      expect(status).toBe(200);
+      expect(body.messaging_product).toBe('whatsapp');
+    });
+
+    it('answers a Graph-shaped error for malformed JSON bodies', async () => {
+      const app = createApp(config, new SimulatorState(), createMockSession());
+      const { status, body } = await request(app, '/v27.0/123456/messages', {
+        method: 'POST',
+        headers: { ...auth, 'Content-Type': 'application/json' },
+        body: '{not json',
+      });
+      expect(status).toBe(400);
+      expect(body.error.code).toBe(100);
+    });
+
+    it('answers a Graph-shaped error for unknown paths', async () => {
+      const app = createApp(config, new SimulatorState(), createMockSession());
+      const { status, body } = await request(app, '/v27.0/a/b/c', { method: 'POST', headers: auth });
+      expect(status).toBe(400);
+      expect(body.error.code).toBe(100);
+      expect(body.error.type).toBe('GraphMethodException');
+    });
+  });
 });

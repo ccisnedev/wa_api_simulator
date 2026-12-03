@@ -1,26 +1,27 @@
 import type { Request, Response, NextFunction } from 'express';
+import { invalidAccessToken, sendMetaError } from '../meta/errors.js';
+
+/** Extracts the access token the way Graph API does: `Authorization: Bearer` or `?access_token=`. */
+export function extractAccessToken(req: Request): string | undefined {
+  const authHeader = req.headers.authorization;
+  if (authHeader?.startsWith('Bearer ')) {
+    return authHeader.slice('Bearer '.length).trim();
+  }
+  const queryToken = req.query?.['access_token'];
+  return typeof queryToken === 'string' ? queryToken : undefined;
+}
 
 /**
- * Creates an Express middleware that validates the Authorization: Bearer token
- * against the configured ACCESS_TOKEN. Endpoints behind this middleware
- * mirror Meta's Cloud API authentication contract.
+ * Validates the access token against the configured ACCESS_TOKEN.
+ * On failure answers like Graph API: HTTP 401 + OAuthException code 190.
  */
 export function createAuthTokenMiddleware(expectedToken: string) {
   return (req: Request, res: Response, next: NextFunction): void => {
-    const authHeader = req.headers.authorization;
-
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      res.status(401).json({ error: { message: 'Unauthorized', code: 401 } });
+    const token = extractAccessToken(req);
+    if (!token || token !== expectedToken) {
+      sendMetaError(res, invalidAccessToken());
       return;
     }
-
-    const token = authHeader.slice('Bearer '.length);
-
-    if (token !== expectedToken) {
-      res.status(401).json({ error: { message: 'Invalid access token', code: 401 } });
-      return;
-    }
-
     next();
   };
 }

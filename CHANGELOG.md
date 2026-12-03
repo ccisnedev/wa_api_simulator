@@ -4,6 +4,32 @@ All notable changes to this project will be documented in this file.
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- `src/media/` and its tests were silently excluded by the `media/` rule in
+  `.gitignore`, so `main.ts` imported a module that was not in the repository
+  and `tsc` failed on a clean clone. The rule is now anchored (`/media/`)
+- Flaky media route tests on Windows (`ENOTEMPTY` when removing the temp dir
+  while the download stream was still closing)
+
+### Changed (Meta contract)
+- Graph API version prefix: every endpoint also answers under `/vNN.N/...`
+  (e.g. `/v27.0/{phone-number-id}/messages`); unprefixed paths keep working
+- Errors follow the Graph API shape (`message` = `(#code) title`, `type`,
+  `code`, `error_data.{messaging_product,details}`, random `fbtrace_id`)
+- Invalid/missing token → HTTP 401 + `OAuthException` code `190`; the token is
+  also accepted as `?access_token=`
+- Unknown phone-number-id / WABA id / media id → Graph's
+  `GraphMethodException` code `100` ("Unsupported ... request. Object with ID ...")
+- Missing `messaging_product` / `to` → `(#100) The parameter X is required.`;
+  `to` is normalized (`+`, spaces, `-`, `()` stripped) and `type` defaults to `text`
+- Free-form message outside the customer service window → code `131047`
+  (Re-engagement message) instead of `131026`
+- Malformed JSON and unknown paths answer Graph-shaped errors instead of HTML
+- Webhook delivery retries on any failure (network error or non-2xx, 4xx
+  included) with exponential backoff (5 attempts), as Meta retries any failure
+
 ## [0.2.2] — 2026-08-13
 
 ### Added
