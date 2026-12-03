@@ -1,4 +1,5 @@
 import makeWASocket, {
+  downloadMediaMessage,
   useMultiFileAuthState,
   DisconnectReason,
   Browsers,
@@ -206,6 +207,15 @@ export class BaileysSession {
       markRead: key => this.markRead(key),
       sendTyping: key => this.sendTyping(key),
     };
+  }
+
+  /** Downloads the media of a received message (re-requesting it from the sender if it expired). */
+  async downloadMedia(message: WAMessage): Promise<Buffer> {
+    const sock = this.requireSocket();
+    return downloadMediaMessage(message, 'buffer', {}, {
+      logger: this.logger,
+      reuploadRequest: sock.updateMediaMessage,
+    });
   }
 
   private requireSocket(): WASocket {

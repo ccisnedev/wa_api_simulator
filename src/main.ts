@@ -6,6 +6,8 @@ import { processInboundMessage } from './inbound/inbound-processor.js';
 import { StatusTracker } from './status/status-tracker.js';
 import { createWebhookSink } from './webhooks/sink.js';
 import { loadTemplatesFile } from './templates/templates.js';
+import { MediaService } from './media/media-service.js';
+import { createInboundMediaDownloader } from './media/inbound-media.js';
 import { createApp } from './app.js';
 import pino from 'pino';
 
@@ -55,12 +57,32 @@ const sink = createWebhookSink(config, (payload) => {
 });
 const statusTracker = new StatusTracker({ state, metadata, sink });
 
+const media = new MediaService({
+  state,
+  mediaDir: config.mediaDir,
+  signingKey: config.accessToken,
+  maxLinkBytes: config.mediaMaxSizeMb * 1024 * 1024,
+});
+// Received media expires after 7 days and uploads after 30, as on Meta.
+const purgeInterval = setInterval(() => {
+  const removed = media.purgeExpired();
+  if (removed) logger.info('Purged %d expired media files', removed);
+}, 60 * 60 * 1000);
+purgeInterval.unref();
+
+const downloadMedia = createInboundMediaDownloader({
+  media,
+  fetchMedia: (waMessage) => session.downloadMedia(waMessage),
+  maxBytes: config.mediaMaxSizeMb * 1024 * 1024,
+  publicBaseUrl: config.publicBaseUrl ?? `http://localhost:${config.port}`,
+});
+
 // ── 4. Create Baileys session ──
 const session = new BaileysSession({
   authDir: './auth_info_baileys',
   onInboundMessage: async (msg: any, lidResolver: LidResolver | null) => {
     try {
-      const payload = await processInboundMessage(msg, lidResolver, { state, metadata, sink });
+      const payload = await processInboundMessage(msg, lidResolver, { state, metadata, sink, downloadMedia });
       if (payload) {
         logger.info('Webhook dispatched for message %s', payload.entry[0]?.changes[0]?.value.messages?.[0]?.id);
       }
@@ -78,7 +100,7 @@ const session = new BaileysSession({
   },
 });
 
-const app = createApp(config, state, session, { statusTracker });
+const app = createApp(config, state, session, { statusTracker, media });
 
 // ── 5. Start server ──
 const server = app.listen(config.port, () => {

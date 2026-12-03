@@ -34,7 +34,7 @@ Funcionalidades principales:
 - Envío/recepción de mensajes vía Baileys (WhatsApp Web)
 - Resolución outbound PN → LID cuando el mapping está disponible
 - Webhooks con firma HMAC-SHA256 idénticos a los de Meta
-- Validación de ventana de 24 horas (error code `131026`)
+- Validación de ventana de 24 horas (status `failed` con error `131047`, como Meta)
 - Templates hardcodeados con resolución de parámetros
 - Descarga eager de media + endpoints de acceso
 - Dashboard web para gestión de sesión (QR, estado, logout)
@@ -86,17 +86,56 @@ npm run dev
 
 ## Endpoints
 
-### Meta-compatible
+### Meta-compatible (Cloud API, Graph v27.0)
 
-Estos son los endpoints que definen el contrato público del simulador y deben mantenerse alineados con Meta.
+Contrato público de wa_api: el mismo que la WhatsApp Cloud API de Meta. Todas las rutas aceptan
+el prefijo de versión (`/v27.0/...`, cualquier `vNN.N`) y también sin prefijo. Autenticación con
+`Authorization: Bearer {ACCESS_TOKEN}` (o `?access_token=`); los errores tienen la forma Graph
+(`{ error: { message: "(#code) title", type, code, error_data: { messaging_product, details }, fbtrace_id } }`).
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `POST` | `/{phone-number-id}/messages` | Enviar mensaje (text, template) |
-| `GET` | `/{media-id}` | Metadatos de media (url, mime, sha256) |
-| `GET` | `/media/download/{media-id}` | Descarga binaria de media |
-| `GET` | `/{waba-id}/message_templates` | Lista de templates disponibles |
-| `GET` | `/webhook` | Verificación hub.challenge |
+| `POST` | `/{phone-number-id}/messages` | Enviar mensaje; también marcar como leído (+ indicador de escritura) |
+| `POST` | `/{phone-number-id}/media` | Subir media (multipart: `file`, `type`, `messaging_product`) → `{ id }` |
+| `GET` | `/{media-id}` | `{ messaging_product, url, mime_type, sha256, file_size, id }` |
+| `DELETE` | `/{media-id}` | `{ success: true }` |
+| `GET` | `{url}` devuelta por `GET /{media-id}` | Descarga binaria; requiere bearer, expira a los 5 min (404 si no) |
+| `GET` | `/{waba-id}/message_templates` | Templates disponibles (formato Meta) |
+| `GET` | `/webhook` | Verificación `hub.challenge` |
+
+#### Matriz de contrato
+
+| Funcionalidad | Meta Cloud API | wa_api |
+|---|---|---|
+| Rutas versionadas `/vNN.N/` | Sí | Sí |
+| Errores Graph (`190`, `100`, `131000`, `131008/9`, `131047`, `131048`, `131051`, `131052/3`, `132000/1/12`) | Sí | Sí (los que aplican a un número 1:1) |
+| Respuesta de envío `{messaging_product, contacts[{input, wa_id}], messages[{id}]}` | Sí | Sí (`message_status: "accepted"` en templates) |
+| `wamid` reutilizable (mark-as-read, `context`, reacciones) | Sí | Sí (`wamid.` + clave Baileys en base64url) |
+| text (+ `preview_url`) | Sí | Sí |
+| template | Sí (render nativo) | Validado (idioma `132001`, parámetros `132000`) y entregado como texto |
+| image / video / audio / document / sticker por `id` o `link` | Sí | Sí (límites de tamaño y MIME de Meta; link fallido → `failed` `131053`) |
+| reaction / location / contacts | Sí | Sí |
+| `context.message_id` (responder citando) | Sí | Sí |
+| interactive (botones, listas, CTA, flows) | Sí | No → `131051` (WhatsApp Web no los entrega) |
+| Grupos (`recipient_type: group`), BSUID (`recipient`) | Sí | No → `131009` |
+| Fuera de ventana 24 h | 200 + webhook `failed` `131047` | Igual |
+| Marcar como leído + `typing_indicator` | Sí | Sí (el indicador se apaga a los 25 s o al responder) |
+| Webhook `statuses` sent/delivered/read/failed | Sí | Sí (+ `played`; `pricing` PMP, sin `conversation`) |
+| Webhook `messages` text/image/video/audio/document/sticker/location/contacts/reaction/interactive/button | Sí | Sí |
+| Webhook `unsupported` con `errors` | Sí | Sí (`131051`; media no descargable → `131052`) |
+| Subir / consultar / borrar media; URL con bearer y 5 min | Sí | Sí (ids expiran a 30 días subidos / 7 días recibidos) |
+| Firma `X-Hub-Signature-256` y reintentos | Sí (hasta 7 días) | Sí (5 intentos con backoff) |
+
+Documentación de referencia (consultada para Graph v27.0):
+
+- Changelog Graph API: https://developers.facebook.com/documentation/development/graph-api/changelog
+- Send messages: https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages
+- Messages API (referencia): https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-phone-number/message-api
+- Mark as read: https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/mark-message-as-read
+- Typing indicators: https://developers.facebook.com/documentation/business-messaging/whatsapp/typing-indicators
+- Media: https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media
+- Webhooks: https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint y https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages
+- Códigos de error: https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes
 
 ### Internos (simulador)
 
@@ -138,7 +177,9 @@ El dashboard hace polling cada 2 segundos al endpoint `/api/session/status`.
 | `VERIFY_TOKEN` | Sí | — | Token para verificación hub.challenge |
 | `APP_SECRET` | Sí | — | Secreto para firma HMAC de webhooks |
 | `MEDIA_DIR` | No | `./media` | Directorio para archivos de media |
-| `MEDIA_MAX_SIZE_MB` | No | `100` | Tamaño máximo de media en MB |
+| `MEDIA_MAX_SIZE_MB` | No | `100` | Tamaño máximo de media recibida o descargada por `link`, en MB |
+| `PUBLIC_BASE_URL` | No | `http://localhost:{PORT}` | URL pública de wa_api para las URLs de descarga de media |
+| `TEMPLATES_FILE` | No | — | JSON con templates adicionales en formato Meta |
 
 ---
 
@@ -177,7 +218,7 @@ El dashboard hace polling cada 2 segundos al endpoint `/api/session/status`.
 |---|---|
 | QR no aparece en dashboard | Verificar que el servidor está corriendo. Revisar logs por errores de Baileys. |
 | Sesión se desconecta frecuentemente | Normal en WhatsApp Web. El simulador reconecta automáticamente (máx 5 intentos con backoff). |
-| Error `131026` al enviar mensaje | La ventana de 24h expiró. El usuario debe enviar un mensaje primero, o usar un template. |
+| Status `failed` con `131047` tras enviar | La ventana de 24h expiró. El usuario debe enviar un mensaje primero, o usar un template. |
 | `503` al enviar mensaje + `/health` desconectado | La sesión fue invalidada o reemplazada. Re-vincular por QR. Ver [docs/alerta-conflicto-sesion.md](docs/alerta-conflicto-sesion.md). |
 | `401 Unauthorized` en endpoints | Verificar que el header `Authorization: Bearer {ACCESS_TOKEN}` es correcto. |
 | Media no se descarga | Verificar permisos de escritura en `MEDIA_DIR`. |

@@ -56,6 +56,23 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - Webhook payloads omit arrays that do not apply (no empty `statuses` on
   messages)
 
+### Added (Meta contract — media)
+- `POST /{phone-number-id}/media` (multipart `file`, `type`, `messaging_product`)
+  → `{ id }`, with Meta's MIME types and size limits per media type
+- `GET /{media-id}` → `{ messaging_product, url, mime_type, sha256, file_size, id }`
+  (optional `phone_number_id` check) and `DELETE /{media-id}` → `{ success: true }`
+- Download URLs are signed, need the bearer token and expire after 5 minutes
+  (404 otherwise); media ids expire after 30 days (uploaded) / 7 days (received)
+- Inbound media is downloaded eagerly through Baileys and the webhook carries
+  `id`, `sha256` and `url`; files above `MEDIA_MAX_SIZE_MB` are reported as
+  `unsupported` with `131052`
+- Sending image/video/audio/document/sticker by `id` or `link`; a link that
+  cannot be fetched is accepted and reported as `failed` with `131053`
+- `PUBLIC_BASE_URL` for media download URLs
+
+### Removed
+- `src/media/media-store.ts`, replaced by `MediaService`
+
 ## [0.2.2] — 2026-08-13
 
 ### Added

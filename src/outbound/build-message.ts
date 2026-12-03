@@ -14,6 +14,17 @@ const META_TYPES = new Set([
   ...MEDIA_TYPES, 'audio', 'address', 'order', 'product', 'product_list',
 ]);
 
+/**
+ * A request Meta would accept (200 + wamid) and then report as `failed` through the statuses
+ * webhook, e.g. a media `link` that cannot be downloaded (131053).
+ */
+export class AsyncSendFailure extends Error {
+  constructor(readonly code: number, readonly details: string) {
+    super(details);
+    this.name = 'AsyncSendFailure';
+  }
+}
+
 /** A media payload resolved to bytes (by id from the media store, or downloaded from `link`). */
 export interface ResolvedMedia {
   buffer: Buffer;
