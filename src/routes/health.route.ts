@@ -9,7 +9,7 @@ export interface SessionStatusProvider {
   phoneNumber(): string | undefined;
 }
 
-/** GET /health — reports Baileys session status (§8 of spec). */
+/** GET /health — reports Baileys session status. */
 export function createHealthRouter(session: SessionStatusProvider): Router {
   const router = Router();
 

@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-  Instala Docker y configura la VM compartida para alojar simuladores wa_api.
+  Installs Docker and configures the shared VM to host wa_api simulators.
 .DESCRIPTION
-  Instala Docker, crea la red compartida y despliega Caddy.
-  Ejecutar una sola vez después de 01-create-vm.ps1.
+  Installs Docker, creates the shared network and deploys Caddy.
+  Run once after 01-create-vm.ps1.
 .EXAMPLE
   .\02-setup-vm.ps1
 #>
@@ -22,7 +22,7 @@ function Invoke-VmSsh {
 }
 
 # ── 1. Instalar Docker ──
-Write-Host '[1/4] Instalando Docker...' -ForegroundColor Yellow
+Write-Host '[1/4] Installing Docker...' -ForegroundColor Yellow
 Invoke-VmSsh @'
 sudo apt-get update -qq && \
 sudo apt-get install -y -qq ca-certificates curl gnupg && \
@@ -35,27 +35,27 @@ sudo apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-
 sudo usermod -aG docker $USER
 '@
 
-Write-Host '  Docker instalado' -ForegroundColor Green
+Write-Host '  Docker installed' -ForegroundColor Green
 
-# ── 2. Crear directorios ──
-Write-Host '[2/4] Creando directorios...' -ForegroundColor Yellow
+# ── 2. Create directories ──
+Write-Host '[2/4] Creating directories...' -ForegroundColor Yellow
 Invoke-VmSsh @"
 sudo mkdir -p $RemoteDir/caddy && \
 sudo chown -R `$USER:`$USER $RemoteDir
 "@
 
-Write-Host "  $RemoteDir/ preparado" -ForegroundColor Green
+Write-Host "  $RemoteDir/ ready" -ForegroundColor Green
 
-# ── 3. Crear red Docker compartida ──
-Write-Host '[3/4] Creando red Docker...' -ForegroundColor Yellow
+# ── 3. Create shared Docker network ──
+Write-Host '[3/4] Creating Docker network...' -ForegroundColor Yellow
 Invoke-VmSsh "docker network create $DockerNet 2>/dev/null || true"
 
-Write-Host "  Red $DockerNet creada" -ForegroundColor Green
+Write-Host "  Network $DockerNet created" -ForegroundColor Green
 
 # ── 4. Desplegar Caddy ──
-Write-Host '[4/4] Desplegando Caddy...' -ForegroundColor Yellow
+Write-Host '[4/4] Deploying Caddy...' -ForegroundColor Yellow
 
-# Caddyfile inicial — se regenera al deployar el primer simulador
+# Initial Caddyfile — regenerated when the first simulator is deployed
 $InitialCaddyfile = ':80 { respond "No simulators deployed" 503 }'
 
 $CaddyCompose = @"
@@ -83,7 +83,7 @@ volumes:
   caddy_config:
 "@
 
-# Escapar $ para que bash no los interprete
+# Escape $ so bash does not interpret them
 $CaddyComposeEscaped = $CaddyCompose -replace '\$', '\$'
 
 Invoke-VmSsh "cat > $RemoteDir/caddy/Caddyfile << 'CADDYEOF'
@@ -96,12 +96,12 @@ COMPEOF"
 
 Invoke-VmSsh "cd $RemoteDir/caddy && docker compose up -d"
 
-Write-Host '  Caddy desplegado' -ForegroundColor Green
+Write-Host '  Caddy deployed' -ForegroundColor Green
 
-# ── Verificar ──
+# ── Verify ──
 Write-Host ''
 Invoke-VmSsh 'docker --version && docker compose version'
 
 Write-Host ''
-Write-Host '  SIGUIENTE PASO:' -ForegroundColor Cyan
-Write-Host '  1. Ejecutar: .\03-deploy.ps1 -SimId 1'
+Write-Host '  NEXT STEP:' -ForegroundColor Cyan
+Write-Host '  1. Run: .\03-deploy.ps1 -SimId 1'

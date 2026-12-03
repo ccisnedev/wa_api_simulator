@@ -69,14 +69,14 @@ describe('dashboard routes', () => {
     it('returns idle status when no session is linked', async () => {
       const session = createMockSession({
         getDashboardStatus: () => 'idle',
-        getStatusMessage: () => 'No hay sesión vinculada',
+        getStatusMessage: () => 'No linked session',
       });
       const app = express();
       app.use('/', createDashboardRouter(session));
 
       const { status, body } = await injectGet(app, '/api/session/status');
       expect(status).toBe(200);
-      expect(body).toEqual({ status: 'idle', statusMessage: 'No hay sesión vinculada' });
+      expect(body).toEqual({ status: 'idle', statusMessage: 'No linked session' });
     });
 
     it('returns connected status with phone when session is connected', async () => {
@@ -113,27 +113,27 @@ describe('dashboard routes', () => {
     it('returns qr_expired status after QR timeout', async () => {
       const session = createMockSession({
         getDashboardStatus: () => 'qr_expired',
-        getStatusMessage: () => 'El código QR expiró',
+        getStatusMessage: () => 'The QR code has expired',
       });
       const app = express();
       app.use('/', createDashboardRouter(session));
 
       const { status, body } = await injectGet(app, '/api/session/status');
       expect(status).toBe(200);
-      expect(body).toEqual({ status: 'qr_expired', statusMessage: 'El código QR expiró' });
+      expect(body).toEqual({ status: 'qr_expired', statusMessage: 'The QR code has expired' });
     });
 
     it('returns replaced status when connection is taken by another device', async () => {
       const session = createMockSession({
         getDashboardStatus: () => 'replaced',
-        getStatusMessage: () => 'WhatsApp está abierto en otro dispositivo',
+        getStatusMessage: () => 'WhatsApp is open on another device',
       });
       const app = express();
       app.use('/', createDashboardRouter(session));
 
       const { status, body } = await injectGet(app, '/api/session/status');
       expect(status).toBe(200);
-      expect(body).toEqual({ status: 'replaced', statusMessage: 'WhatsApp está abierto en otro dispositivo' });
+      expect(body).toEqual({ status: 'replaced', statusMessage: 'WhatsApp is open on another device' });
     });
   });
 

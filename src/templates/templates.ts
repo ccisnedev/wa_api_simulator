@@ -38,13 +38,13 @@ const DEFAULT_TEMPLATES: Template[] = [
     name: 'reopen_conversation',
     status: 'APPROVED',
     category: 'UTILITY',
-    language: 'es',
+    language: 'en',
     parameter_format: 'POSITIONAL',
     components: [
       {
         type: 'BODY',
-        text: 'Hola {{1}}, vimos que tu consulta fue cerrada. ¿Pudimos ayudarte? Si necesitas algo más, escríbenos.',
-        example: { body_text: [['María']] },
+        text: 'Hi {{1}}, we saw your inquiry was closed. Were we able to help? If you need anything else, write to us.',
+        example: { body_text: [['Maria']] },
       },
     ],
   },
@@ -53,12 +53,12 @@ const DEFAULT_TEMPLATES: Template[] = [
     name: 'otp_verification',
     status: 'APPROVED',
     category: 'AUTHENTICATION',
-    language: 'es',
+    language: 'en',
     parameter_format: 'POSITIONAL',
     components: [
       {
         type: 'BODY',
-        text: 'Tu código de verificación H.E.L.P. es: {{1}}',
+        text: 'Your verification code is: {{1}}',
         example: { body_text: [['284719']] },
       },
     ],

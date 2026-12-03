@@ -84,7 +84,7 @@ describe('POST /:phoneNumberId/messages', () => {
         recipient_type: 'individual',
         to: '51999000001',
         type: 'text',
-        text: { preview_url: false, body: 'Hola, ¿en qué podemos ayudarte?' },
+        text: { preview_url: false, body: 'Hello, how can we help you?' },
       }, TOKEN);
 
       expect(status).toBe(200);
@@ -94,7 +94,7 @@ describe('POST /:phoneNumberId/messages', () => {
         messages: [{ id: expect.stringMatching(/^wamid\./) }],
       });
       expect(decodeWamid(body.messages[0].id)).toEqual({ remoteJid: '51999000001@s.whatsapp.net', id: '3EB0SENT1', fromMe: true });
-      expect(gateway.send).toHaveBeenCalledWith('51999000001', { text: 'Hola, ¿en qué podemos ayudarte?', linkPreview: null }, undefined);
+      expect(gateway.send).toHaveBeenCalledWith('51999000001', { text: 'Hello, how can we help you?', linkPreview: null }, undefined);
 
       await flush();
       expect(statuses()).toEqual([expect.objectContaining({
@@ -163,7 +163,7 @@ describe('POST /:phoneNumberId/messages', () => {
       state.recordInbound('51999000001', Date.now());
       await injectPost(buildApp(), '/sim_pnid_001/messages', {
         messaging_product: 'whatsapp', to: '51999000001', context: { message_id: INBOUND_WAMID },
-        type: 'text', text: { body: 'respuesta' },
+        type: 'text', text: { body: 'reply' },
       }, TOKEN);
       expect(gateway.send).toHaveBeenCalledWith('51999000001', expect.anything(), { quoted: INBOUND_KEY });
     });
@@ -172,8 +172,8 @@ describe('POST /:phoneNumberId/messages', () => {
   describe('template', () => {
     const template = {
       name: 'reopen_conversation',
-      language: { code: 'es' },
-      components: [{ type: 'body', parameters: [{ type: 'text', text: 'Cristian' }] }],
+      language: { code: 'en' },
+      components: [{ type: 'body', parameters: [{ type: 'text', text: 'Maria' }] }],
     };
 
     it('is sent regardless of the 24h window, rendered as text, with message_status accepted', async () => {
@@ -183,7 +183,7 @@ describe('POST /:phoneNumberId/messages', () => {
 
       expect(status).toBe(200);
       expect(body.messages[0]).toEqual({ id: expect.stringMatching(/^wamid\./), message_status: 'accepted' });
-      expect(gateway.send.mock.calls[0]![1].text).toContain('Hola Cristian');
+      expect(gateway.send.mock.calls[0]![1].text).toContain('Hi Maria');
 
       await flush();
       expect(statuses()[0]!.pricing).toEqual({ billable: true, pricing_model: 'PMP', type: 'regular', category: 'utility' });
@@ -192,11 +192,11 @@ describe('POST /:phoneNumberId/messages', () => {
     it('answers 132001 for an unknown template name', async () => {
       const { status, body } = await injectPost(buildApp(), '/sim_pnid_001/messages', {
         messaging_product: 'whatsapp', to: '51999000001', type: 'template',
-        template: { name: 'nonexistent_template', language: { code: 'es' }, components: [] },
+        template: { name: 'nonexistent_template', language: { code: 'en' }, components: [] },
       }, TOKEN);
       expect(status).toBe(400);
       expect(body.error.code).toBe(132001);
-      expect(body.error.error_data.details).toBe('template name (nonexistent_template) does not exist in es');
+      expect(body.error.error_data.details).toBe('template name (nonexistent_template) does not exist in en');
     });
 
     it('answers 132001 when the template does not exist in the requested language', async () => {
@@ -251,11 +251,11 @@ describe('POST /:phoneNumberId/messages', () => {
     it('contacts → vCard', async () => {
       await injectPost(buildApp(), '/sim_pnid_001/messages', {
         messaging_product: 'whatsapp', to: '51999000001', type: 'contacts',
-        contacts: [{ name: { formatted_name: 'Ana Pérez', first_name: 'Ana' }, phones: [{ phone: '+51 999 111 222', type: 'CELL', wa_id: '51999111222' }] }],
+        contacts: [{ name: { formatted_name: 'Ana Perez', first_name: 'Ana' }, phones: [{ phone: '+51 999 111 222', type: 'CELL', wa_id: '51999111222' }] }],
       }, TOKEN);
       const content = gateway.send.mock.calls[0]![1];
-      expect(content.contacts.displayName).toBe('Ana Pérez');
-      expect(content.contacts.contacts[0].vcard).toContain('FN:Ana Pérez');
+      expect(content.contacts.displayName).toBe('Ana Perez');
+      expect(content.contacts.contacts[0].vcard).toContain('FN:Ana Perez');
       expect(content.contacts.contacts[0].vcard).toContain('TEL;type=CELL;waid=51999111222:+51 999 111 222');
     });
 
@@ -297,19 +297,19 @@ describe('POST /:phoneNumberId/messages', () => {
     it('image by id → Baileys image content with caption', async () => {
       const resolveMedia = vi.fn<MediaResolver>(async () => ({ buffer: Buffer.from('jpg'), mimeType: 'image/jpeg' }));
       const { status } = await injectPost(buildApp(resolveMedia), '/sim_pnid_001/messages', {
-        messaging_product: 'whatsapp', to: '51999000001', type: 'image', image: { id: '1234567890123456', caption: 'foto' },
+        messaging_product: 'whatsapp', to: '51999000001', type: 'image', image: { id: '1234567890123456', caption: 'photo' },
       }, TOKEN);
       expect(status).toBe(200);
-      expect(resolveMedia).toHaveBeenCalledWith('image', { id: '1234567890123456', caption: 'foto' });
-      expect(gateway.send).toHaveBeenCalledWith('51999000001', { image: Buffer.from('jpg'), mimetype: 'image/jpeg', caption: 'foto' }, undefined);
+      expect(resolveMedia).toHaveBeenCalledWith('image', { id: '1234567890123456', caption: 'photo' });
+      expect(gateway.send).toHaveBeenCalledWith('51999000001', { image: Buffer.from('jpg'), mimetype: 'image/jpeg', caption: 'photo' }, undefined);
     });
 
     it('document keeps the filename; audio rejects captions', async () => {
       const resolveMedia: MediaResolver = async () => ({ buffer: Buffer.from('pdf'), mimeType: 'application/pdf' });
       await injectPost(buildApp(resolveMedia), '/sim_pnid_001/messages', {
-        messaging_product: 'whatsapp', to: '51999000001', type: 'document', document: { id: '1', filename: 'recibo.pdf' },
+        messaging_product: 'whatsapp', to: '51999000001', type: 'document', document: { id: '1', filename: 'receipt.pdf' },
       }, TOKEN);
-      expect(gateway.send.mock.calls[0]![1]).toMatchObject({ fileName: 'recibo.pdf', mimetype: 'application/pdf' });
+      expect(gateway.send.mock.calls[0]![1]).toMatchObject({ fileName: 'receipt.pdf', mimetype: 'application/pdf' });
 
       const { body } = await injectPost(buildApp(resolveMedia), '/sim_pnid_001/messages', {
         messaging_product: 'whatsapp', to: '51999000001', type: 'audio', audio: { id: '1', caption: 'no' },
@@ -381,7 +381,7 @@ describe('POST /:phoneNumberId/messages', () => {
       gateway.send = vi.fn(async () => { throw new Error('Session not connected'); });
       const { status, body } = await injectPost(buildApp(), '/sim_pnid_001/messages', {
         messaging_product: 'whatsapp', to: '51999000001', type: 'template',
-        template: { name: 'reopen_conversation', language: { code: 'es' }, components: [{ type: 'body', parameters: [{ type: 'text', text: 'C' }] }] },
+        template: { name: 'reopen_conversation', language: { code: 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: 'C' }] }] },
       }, TOKEN);
       expect(status).toBe(503);
       expect(body.error.code).toBe(131000);
@@ -393,7 +393,7 @@ describe('POST /:phoneNumberId/messages', () => {
     it('normalizes "to" (+, spaces, dashes, parentheses) and echoes the original as input', async () => {
       state.recordInbound('51999000001', Date.now());
       const { status, body } = await injectPost(buildApp(), '/sim_pnid_001/messages', {
-        messaging_product: 'whatsapp', to: '+51 (999) 000-001', type: 'text', text: { body: 'hola' },
+        messaging_product: 'whatsapp', to: '+51 (999) 000-001', type: 'text', text: { body: 'hello' },
       }, TOKEN);
       expect(status).toBe(200);
       expect(body.contacts[0]).toEqual({ input: '+51 (999) 000-001', wa_id: '51999000001' });
@@ -403,7 +403,7 @@ describe('POST /:phoneNumberId/messages', () => {
     it('defaults type to text when omitted', async () => {
       state.recordInbound('51999000001', Date.now());
       const { status } = await injectPost(buildApp(), '/sim_pnid_001/messages', {
-        messaging_product: 'whatsapp', to: '51999000001', text: { body: 'hola' },
+        messaging_product: 'whatsapp', to: '51999000001', text: { body: 'hello' },
       }, TOKEN);
       expect(status).toBe(200);
     });

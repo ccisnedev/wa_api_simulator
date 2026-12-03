@@ -20,7 +20,7 @@ describe('processInboundMessage', () => {
     key: { remoteJid: '51999000001@s.whatsapp.net', fromMe: false, id: 'IN1' },
     messageTimestamp: 1700000000,
     pushName: 'Ana',
-    message: { conversation: 'hola' },
+    message: { conversation: 'hello' },
     ...overrides,
   });
 
@@ -53,7 +53,7 @@ describe('processInboundMessage', () => {
   it('maps a reply to a message sent through the API to its original wamid and the business number', async () => {
     state.registerOutbound('OUT1', { wamid: 'wamid.out1', recipientId: '51999000001', category: 'service', sentAt: 0 });
     await processInboundMessage(message({
-      message: { extendedTextMessage: { text: 'gracias', contextInfo: { stanzaId: 'OUT1' } } },
+      message: { extendedTextMessage: { text: 'thanks', contextInfo: { stanzaId: 'OUT1' } } },
     }), null, deps);
     expect(sent[0]!.entry[0]!.changes[0]!.value.messages![0]!.context).toEqual({ from: '51900000000', id: 'wamid.out1' });
   });

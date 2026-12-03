@@ -11,31 +11,31 @@ describe('resolvePhoneFromJid', () => {
   // ── Phone-based JIDs (no resolution needed) ──
 
   it('returns phone from standard JID', async () => {
-    const result = await resolvePhoneFromJid('51999000101@s.whatsapp.net', null);
-    expect(result).toBe('51999000101');
+    const result = await resolvePhoneFromJid('51999000009@s.whatsapp.net', null);
+    expect(result).toBe('51999000009');
   });
 
   it('strips device suffix from phone JID', async () => {
-    const result = await resolvePhoneFromJid('51999000101:0@s.whatsapp.net', null);
-    expect(result).toBe('51999000101');
+    const result = await resolvePhoneFromJid('51999000009:0@s.whatsapp.net', null);
+    expect(result).toBe('51999000009');
   });
 
   // ── LID-based JIDs (need resolution) ──
 
   it('resolves LID to phone via resolver', async () => {
     const resolver = mockResolver({
-      '10000000000001@lid': '51999000101@s.whatsapp.net',
+      '10000000000001@lid': '51999000009@s.whatsapp.net',
     });
     const result = await resolvePhoneFromJid('10000000000001@lid', resolver);
-    expect(result).toBe('51999000101');
+    expect(result).toBe('51999000009');
   });
 
   it('strips device suffix from resolved phone', async () => {
     const resolver = mockResolver({
-      '10000000000001:0@lid': '51999000101:0@s.whatsapp.net',
+      '10000000000001:0@lid': '51999000009:0@s.whatsapp.net',
     });
     const result = await resolvePhoneFromJid('10000000000001:0@lid', resolver);
-    expect(result).toBe('51999000101');
+    expect(result).toBe('51999000009');
   });
 
   // ── Fallbacks ──

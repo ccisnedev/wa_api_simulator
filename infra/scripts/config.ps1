@@ -1,34 +1,36 @@
 <#
 .SYNOPSIS
-  Configuración compartida para todos los scripts de infraestructura.
+  Shared configuration for all infrastructure scripts.
 .DESCRIPTION
-  Define constantes del proyecto y una función que resuelve nombres de recursos
-  a partir del SimId. Todos los scripts hacen dot-source de este archivo.
-  La VM es compartida — todos los simuladores corren en la misma máquina.
+  Defines project constants and a function that resolves resource names
+  from the SimId. Every script dot-sources this file.
+  The VM is shared: all simulators run on the same machine.
+  Every value can be overridden with an environment variable (WA_GCP_PROJECT,
+  WA_GCP_ZONE, WA_GCP_REGION, WA_SSH_USER, WA_DOMAIN, WA_GCS_BUCKET, WA_VM_NAME).
 #>
 
-# ── Constantes del proyecto (VM fija, sin SimId) ──
-$Script:GcpProject = 'wa-api-simulator'
-$Script:GcpZone    = 'us-central1-b'
-$Script:GcpRegion  = 'us-central1'
-$Script:SshUser    = 'ccisnedev'
-$Script:Domain     = 'example.com'
+# ── Project constants (single fixed VM, no SimId) ──
+$Script:GcpProject = if ($env:WA_GCP_PROJECT) { $env:WA_GCP_PROJECT } else { 'your-gcp-project-id' }
+$Script:GcpZone    = if ($env:WA_GCP_ZONE)    { $env:WA_GCP_ZONE }    else { 'us-central1-b' }
+$Script:GcpRegion  = if ($env:WA_GCP_REGION)  { $env:WA_GCP_REGION }  else { 'us-central1' }
+$Script:SshUser    = if ($env:WA_SSH_USER)    { $env:WA_SSH_USER }    else { 'your-ssh-user' }
+$Script:Domain     = if ($env:WA_DOMAIN)      { $env:WA_DOMAIN }      else { 'example.com' }
 $Script:Machine    = 'e2-small'
 $Script:DiskSize   = '10GB'
 $Script:Image      = 'projects/debian-cloud/global/images/family/debian-12'
 $Script:RemoteDir  = '/opt/wa-api'
-$Script:GcsBucket  = 'gs://wa-sim-vm-backups'
-$Script:VmName     = 'wa-sim-vm'
-$Script:IpName     = 'wa-sim-vm-ip'
+$Script:GcsBucket  = if ($env:WA_GCS_BUCKET)  { $env:WA_GCS_BUCKET }  else { 'gs://your-wa-sim-backups' }
+$Script:VmName     = if ($env:WA_VM_NAME)     { $env:WA_VM_NAME }     else { 'wa-sim' }
+$Script:IpName     = "$($Script:VmName)-ip"
 $Script:DockerNet  = 'wa-net'
 
 <#
 .SYNOPSIS
-  Resuelve nombres de recursos a partir del SimId.
+  Resolves resource names from the SimId.
 .PARAMETER SimId
-  Identificador numérico del simulador (1, 2, 3...).
+  Numeric simulator identifier (1, 2, 3...).
 .OUTPUTS
-  Hashtable con Container, Port, Subdomain, EnvFile, RemoteSimDir.
+  Hashtable with Container, Port, Subdomain, EnvFile, RemoteSimDir.
 #>
 function Resolve-SimulatorNames {
   param(

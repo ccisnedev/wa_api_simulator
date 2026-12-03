@@ -5,7 +5,7 @@ export interface LidResolver {
 
 /**
  * Extracts the user portion (phone number) from a JID, stripping domain and device suffixes.
- * Returns just the digits: "51999000101:0@s.whatsapp.net" → "51999000101".
+ * Returns just the digits: "51999000009:0@s.whatsapp.net" → "51999000009".
  */
 function extractUser(jid: string): string {
   return jid.replace(/@.*$/, '').replace(/:.*$/, '');
