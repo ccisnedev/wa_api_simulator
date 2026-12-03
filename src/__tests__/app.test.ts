@@ -51,6 +51,8 @@ describe('createApp', () => {
     appSecret: 'test_secret',
     mediaDir: './test_media',
     mediaMaxSizeMb: 100,
+    templatesFile: undefined,
+    publicBaseUrl: undefined,
   };
 
   it('responds to GET /health', async () => {

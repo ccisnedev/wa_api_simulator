@@ -12,7 +12,7 @@ import {
 } from '../meta/errors.js';
 import { normalizePhoneNumber } from '../meta/phone.js';
 import { decodeWamid, encodeWamid, newBaileysStyleId } from '../meta/wamid.js';
-import { buildSendPlan, type MediaResolver } from '../outbound/build-message.js';
+import { AsyncSendFailure, buildSendPlan, type MediaResolver, type SendPlan } from '../outbound/build-message.js';
 import { isSessionUnavailable, type MessageGateway } from '../outbound/gateway.js';
 import type { StatusTracker } from '../status/status-tracker.js';
 
@@ -107,28 +107,40 @@ export function createMessagesRouter(deps: MessagesRouterDeps): Router {
     const waId = normalizePhoneNumber(body['to']);
     if (!waId) throw invalidParamValue(`Invalid recipient phone number: ${String(body['to'])}`);
 
-    const plan = await buildSendPlan(body, deps.resolveMedia ? { resolveMedia: deps.resolveMedia } : {});
     const bizOpaque = typeof body['biz_opaque_callback_data'] === 'string' ? body['biz_opaque_callback_data'] : undefined;
+    const isTemplate = body['type'] === 'template';
 
     const respond = (wamid: string) => {
       res.json({
         messaging_product: 'whatsapp',
         contacts: [{ input: String(body['to']), wa_id: waId }],
-        messages: [plan.isTemplate ? { id: wamid, message_status: 'accepted' } : { id: wamid }],
+        messages: [isTemplate ? { id: wamid, message_status: 'accepted' } : { id: wamid }],
       });
     };
 
-    if (plan.requiresWindow && !state.isWithin24hWindow(waId)) {
-      // Meta accepts the request and reports the failure asynchronously.
+    /** Meta accepts the request and reports the failure asynchronously through the statuses webhook. */
+    const acceptAndFail = (code: number, details: string) => {
       const wamid = encodeWamid({ remoteJid: `${waId}@s.whatsapp.net`, id: newBaileysStyleId(), fromMe: true });
       respond(wamid);
-      background(() => statusTracker.reportFailed(
-        wamid,
-        waId,
+      background(() => statusTracker.reportFailed(wamid, waId, code, details, bizOpaque));
+    };
+
+    let plan: SendPlan;
+    try {
+      plan = await buildSendPlan(body, deps.resolveMedia ? { resolveMedia: deps.resolveMedia } : {});
+    } catch (error) {
+      if (error instanceof AsyncSendFailure) {
+        acceptAndFail(error.code, error.details);
+        return;
+      }
+      throw error;
+    }
+
+    if (plan.requiresWindow && !state.isWithin24hWindow(waId)) {
+      acceptAndFail(
         131047,
         'Message failed to send because more than 24 hours have passed since the customer last replied to this number.',
-        bizOpaque,
-      ));
+      );
       return;
     }
 

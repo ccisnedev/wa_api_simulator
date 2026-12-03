@@ -17,6 +17,8 @@ export interface SimulatorConfig {
   mediaMaxSizeMb: number;
   /** Optional JSON file with extra message templates (Meta template format). */
   templatesFile: string | undefined;
+  /** Public base URL of wa_api, used in media download URLs (default http://localhost:PORT). */
+  publicBaseUrl: string | undefined;
 }
 
 function requireEnv(name: string): string {
@@ -44,5 +46,6 @@ export function loadConfig(): SimulatorConfig {
     mediaDir: process.env['MEDIA_DIR'] ?? './media',
     mediaMaxSizeMb: parseInt(process.env['MEDIA_MAX_SIZE_MB'] ?? '100', 10),
     templatesFile: process.env['TEMPLATES_FILE'] || undefined,
+    publicBaseUrl: process.env['PUBLIC_BASE_URL']?.replace(/\/$/, '') || undefined,
   };
 }

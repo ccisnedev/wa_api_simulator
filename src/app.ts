@@ -15,6 +15,7 @@ import type { MessageGateway } from './outbound/gateway.js';
 import type { MediaResolver } from './outbound/build-message.js';
 import { StatusTracker } from './status/status-tracker.js';
 import { createWebhookSink } from './webhooks/sink.js';
+import { MediaService } from './media/media-service.js';
 
 export interface AppSession extends DashboardSession {
   asStatusProvider: () => any;
@@ -25,6 +26,8 @@ export interface AppOptions {
   /** Shared with the Baileys receipt handler (main.ts). Default: one bound to the configured callback. */
   statusTracker?: StatusTracker;
   resolveMedia?: MediaResolver;
+  /** Shared with the inbound media downloader (main.ts). Default: one on config.mediaDir. */
+  media?: MediaService;
 }
 
 /**
@@ -55,16 +58,27 @@ export function createApp(
   }
   app.use('/', createDashboardRouter(session));
   app.use('/', createTemplatesRouter(config.accessToken, config.wabaId));
+  const media = options.media ?? new MediaService({
+    state,
+    mediaDir: config.mediaDir,
+    signingKey: config.accessToken,
+    maxLinkBytes: config.mediaMaxSizeMb * 1024 * 1024,
+  });
   app.use('/', createMessagesRouter({
     accessToken: config.accessToken,
     phoneNumberId: config.phoneNumberId,
     state,
     gateway: session.asGateway(),
     statusTracker,
-    ...(options.resolveMedia ? { resolveMedia: options.resolveMedia } : {}),
+    resolveMedia: options.resolveMedia ?? media.resolve,
   }));
   // Media routes LAST — /:mediaId is a catch-all parameter
-  app.use('/', createMediaRouter(config.accessToken, state));
+  app.use('/', createMediaRouter({
+    accessToken: config.accessToken,
+    phoneNumberId: config.phoneNumberId,
+    media,
+    ...(config.publicBaseUrl ? { publicBaseUrl: config.publicBaseUrl } : {}),
+  }));
 
   // Unknown paths: Graph answers 400 + code 100 rather than an HTML 404.
   app.use((req: Request, res: Response) => {
