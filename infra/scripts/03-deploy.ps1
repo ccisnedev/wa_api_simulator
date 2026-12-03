@@ -1,12 +1,12 @@
 <#
 .SYNOPSIS
-  Despliega (o actualiza) un simulador wa_api en la VM compartida.
+  Deploys (or updates) a wa_api simulator on the shared VM.
 .DESCRIPTION
-  Copia el código fuente, genera el docker-compose para el simulador,
-  regenera el Caddyfile multi-dominio y recarga Caddy.
-  Sirve tanto para el primer deploy como para actualizaciones.
+  Copies the source code, generates the simulator's docker-compose file,
+  regenerates the multi-domain Caddyfile and reloads Caddy.
+  Works for both the first deploy and updates.
 .PARAMETER SimId
-  Identificador numérico del simulador (1, 2, 3...).
+  Numeric simulator identifier (1, 2, 3...).
 .EXAMPLE
   .\03-deploy.ps1 -SimId 1
 #>
@@ -25,14 +25,14 @@ $EnvPath   = Join-Path $LocalRoot $names.EnvFile
 
 Write-Host "=== 03-deploy.ps1 (SimId=$SimId) ===" -ForegroundColor Cyan
 Write-Host "Container : $($names.Container)"
-Write-Host "Puerto    : $($names.Port)"
-Write-Host "Subdominio: $($names.Subdomain)"
+Write-Host "Port      : $($names.Port)"
+Write-Host "Subdomain : $($names.Subdomain)"
 Write-Host ''
 
-# ── Verificar que existe el .env del simulador ──
+# ── Check that the simulator env file exists ──
 if (-not (Test-Path $EnvPath)) {
-  Write-Host "  ERROR: No existe $($names.EnvFile) en $LocalRoot" -ForegroundColor Red
-  Write-Host "  Crea el archivo con las variables de entorno antes de deployar." -ForegroundColor Red
+  Write-Host "  ERROR: $($names.EnvFile) not found in $LocalRoot" -ForegroundColor Red
+  Write-Host "  Create the file with the environment variables before deploying." -ForegroundColor Red
   exit 1
 }
 
@@ -44,8 +44,8 @@ function Invoke-VmSsh {
     --command $Command
 }
 
-# ── 1. Crear tarball del código fuente ──
-Write-Host '[1/6] Creando tarball...' -ForegroundColor Yellow
+# ── 1. Create source tarball ──
+Write-Host '[1/6] Creating tarball...' -ForegroundColor Yellow
 $TarFile = Join-Path $env:TEMP 'wa-api-deploy.tar.gz'
 Push-Location $LocalRoot
 tar -czf $TarFile `
@@ -58,10 +58,10 @@ tar -czf $TarFile `
   --exclude='.dev' `
   .
 Pop-Location
-Write-Host '  Tarball creado' -ForegroundColor Green
+Write-Host '  Tarball created' -ForegroundColor Green
 
-# ── 2. Copiar archivos a la VM ──
-Write-Host '[2/6] Copiando a la VM...' -ForegroundColor Yellow
+# ── 2. Copy files to the VM ──
+Write-Host '[2/6] Copying to the VM...' -ForegroundColor Yellow
 
 Invoke-VmSsh "mkdir -p $($names.RemoteSimDir)/auth_info_baileys $($names.RemoteSimDir)/media"
 
@@ -76,10 +76,10 @@ gcloud compute scp $EnvPath `
   --zone $GcpZone
 
 Remove-Item $TarFile -Force
-Write-Host '  Archivos copiados' -ForegroundColor Green
+Write-Host '  Files copied' -ForegroundColor Green
 
-# ── 3. Extraer y generar docker-compose del simulador ──
-Write-Host '[3/6] Extrayendo y configurando...' -ForegroundColor Yellow
+# ── 3. Extract and generate the simulator docker-compose ──
+Write-Host '[3/6] Extracting and configuring...' -ForegroundColor Yellow
 
 $SimCompose = @"
 services:
@@ -118,19 +118,19 @@ $SimCompose
 COMPEOF
 "@
 
-Write-Host '  Configurado' -ForegroundColor Green
+Write-Host '  Configured' -ForegroundColor Green
 
-# ── 4. Build y deploy del simulador ──
-Write-Host '[4/6] Building y desplegando container...' -ForegroundColor Yellow
+# ── 4. Build and deploy the simulator ──
+Write-Host '[4/6] Building and deploying container...' -ForegroundColor Yellow
 Invoke-VmSsh "cd $($names.RemoteSimDir) && docker compose build && docker compose up -d"
 
-Write-Host "  $($names.Container) desplegado" -ForegroundColor Green
+Write-Host "  $($names.Container) deployed" -ForegroundColor Green
 
-# ── 5. Regenerar Caddyfile con todos los simuladores desplegados ──
-Write-Host '[5/6] Regenerando Caddyfile...' -ForegroundColor Yellow
+# ── 5. Regenerate the Caddyfile with all deployed simulators ──
+Write-Host '[5/6] Regenerating Caddyfile...' -ForegroundColor Yellow
 
-# Descubrir todos los sN/ que existan en la VM y generar bloques Caddy
-# Cada directorio sN tiene un .env.production con PORT=300N
+# Discover every sN/ directory on the VM and generate Caddy blocks
+# Each sN directory has a .env.production with PORT=300N
 $CaddyGenScript = @'
 CADDYFILE=""
 for simdir in /opt/wa-api/s*/; do
@@ -161,16 +161,16 @@ echo "$CADDYFILE" > /opt/wa-api/caddy/Caddyfile
 $CaddyGenScript = $CaddyGenScript -replace 'DOMAIN_PLACEHOLDER', $Domain
 Invoke-VmSsh $CaddyGenScript
 
-# Recargar Caddy sin downtime
+# Reload Caddy without downtime
 Invoke-VmSsh 'docker exec caddy caddy reload --config /etc/caddy/Caddyfile'
 
-Write-Host '  Caddyfile regenerado y Caddy recargado' -ForegroundColor Green
+Write-Host '  Caddyfile regenerated and Caddy reloaded' -ForegroundColor Green
 
 # ── 6. Health check ──
-Write-Host '[6/6] Verificando health...' -ForegroundColor Yellow
+Write-Host '[6/6] Checking health...' -ForegroundColor Yellow
 Invoke-VmSsh "sleep 5 && curl -sf http://localhost:$($names.Port)/health || echo 'HEALTH CHECK FAILED'"
 
 Write-Host ''
-Write-Host '  SIGUIENTE PASO:' -ForegroundColor Cyan
-Write-Host "  1. Ejecutar .\04-ssh-tunnel.ps1 -SimId $SimId para vincular número (QR scan)"
-Write-Host "  2. Verificar HTTPS: curl https://$($names.Subdomain)/health"
+Write-Host '  NEXT STEP:' -ForegroundColor Cyan
+Write-Host "  1. Run .\04-ssh-tunnel.ps1 -SimId $SimId to link the number (QR scan)"
+Write-Host "  2. Verify HTTPS: curl https://$($names.Subdomain)/health"

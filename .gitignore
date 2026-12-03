@@ -1,6 +1,5 @@
 # .dev
 .dev/*
-!.dev/runbooks
 
 # Dependencies
 node_modules/

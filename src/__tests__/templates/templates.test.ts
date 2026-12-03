@@ -11,7 +11,7 @@ describe('templates', () => {
       expect(found).toBeDefined();
       expect(found!.status).toBe('APPROVED');
       expect(found!.category).toBe('UTILITY');
-      expect(found!.language).toBe('es');
+      expect(found!.language).toBe('en');
     });
   });
 
@@ -29,17 +29,17 @@ describe('templates', () => {
 
   describe('resolveTemplate', () => {
     it('replaces {{1}} with the first parameter', () => {
-      const resolved = resolveTemplate('reopen_conversation', ['Cristian']);
+      const resolved = resolveTemplate('reopen_conversation', ['Maria']);
 
-      expect(resolved).toContain('Cristian');
+      expect(resolved).toContain('Maria');
       expect(resolved).not.toContain('{{1}}');
     });
 
     it('produces the expected full text for reopen_conversation', () => {
-      const resolved = resolveTemplate('reopen_conversation', ['María']);
+      const resolved = resolveTemplate('reopen_conversation', ['Maria']);
 
       expect(resolved).toBe(
-        'Hola María, vimos que tu consulta fue cerrada. ¿Pudimos ayudarte? Si necesitas algo más, escríbenos.'
+        'Hi Maria, we saw your inquiry was closed. Were we able to help? If you need anything else, write to us.'
       );
     });
 
@@ -61,12 +61,12 @@ describe('templates', () => {
       expect(found).toBeDefined();
       expect(found!.status).toBe('APPROVED');
       expect(found!.category).toBe('AUTHENTICATION');
-      expect(found!.language).toBe('es');
+      expect(found!.language).toBe('en');
     });
 
     it('resolves the OTP code into the body', () => {
       const resolved = resolveTemplate('otp_verification', ['284719']);
-      expect(resolved).toBe('Tu código de verificación H.E.L.P. es: 284719');
+      expect(resolved).toBe('Your verification code is: 284719');
     });
   });
 
@@ -79,7 +79,7 @@ describe('templates', () => {
         components: [
           { type: 'HEADER', format: 'TEXT', text: 'Order {{order_id}}' },
           { type: 'BODY', text: 'Hi {{name}}, your order is ready.' },
-          { type: 'FOOTER', text: 'H.E.L.P.' },
+          { type: 'FOOTER', text: 'Example Co.' },
         ],
       }]));
       expect(loadTemplatesFile(file)).toBe(1);
@@ -93,15 +93,15 @@ describe('templates', () => {
         ],
       });
       expect(rendered.category).toBe('utility');
-      expect(rendered.text).toBe(['*Order 42*', 'Hi Ana, your order is ready.', 'H.E.L.P.'].join('\n\n'));
+      expect(rendered.text).toBe(['*Order 42*', 'Hi Ana, your order is ready.', 'Example Co.'].join('\n\n'));
     });
 
     it('uses currency / date_time fallback values', () => {
       const rendered = renderTemplateMessage({
-        name: 'reopen_conversation', language: { code: 'es' },
+        name: 'reopen_conversation', language: { code: 'en' },
         components: [{ type: 'body', parameters: [{ type: 'currency', currency: { fallback_value: 'S/ 10.00', code: 'PEN', amount_1000: 10000 } }] }],
       });
-      expect(rendered.text).toContain('Hola S/ 10.00');
+      expect(rendered.text).toContain('Hi S/ 10.00');
     });
   });
 });

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 
 /**
- * GET /webhook — Meta webhook verification endpoint (§4.1 of spec).
+ * GET /webhook — Meta webhook verification endpoint.
  * Meta calls this to confirm the callback URL before registering it.
  * The simulator replicates this so consumers can validate their webhook setup.
  */

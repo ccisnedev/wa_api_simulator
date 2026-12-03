@@ -1,176 +1,179 @@
-# wa_api — Infraestructura de despliegue
+# wa_api — Deployment infrastructure
 
-> Despliegue de wa_api en Google Cloud Compute Engine.  
-> Una VM compartida aloja N simuladores como contenedores Docker independientes.
+> Deploying wa_api on Google Cloud Compute Engine.  
+> One shared VM hosts N simulators as independent Docker containers.
 
-## Prerequisitos
+All names below are placeholders. Set your own values in `scripts/config.ps1`
+or through the environment variables `WA_GCP_PROJECT`, `WA_GCP_ZONE`,
+`WA_GCP_REGION`, `WA_SSH_USER`, `WA_DOMAIN`, `WA_GCS_BUCKET` and `WA_VM_NAME`.
 
-- [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) (`gcloud`) instalado y autenticado
-- Proyecto GCP: `wa-api-simulator`
-- DNS: acceso para crear A records en `cacsi.dev`
-- `.env.production.sN` configurado en `wa_api/` por instancia (ver `.env.production.example`)
+## Prerequisites
 
-## Estructura
+- [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) (`gcloud`) installed and authenticated
+- A GCP project (`your-gcp-project-id`)
+- DNS: access to create A records on your domain (`example.com`)
+- A `.env.production.sN` file in the repository root for each instance (use `.env.example` as a template)
+
+## Structure
 
 ```
 infra/
-├── Dockerfile                    # Build multi-stage Node 20 Alpine
-├── .env.production.example       # Template de variables de entorno
-├── devtunnel.md                  # Guía de devtunnel para webhooks
+├── Dockerfile                    # Multi-stage Node 20 Alpine build
 ├── scripts/
-│   ├── config.ps1                # Constantes + Resolve-SimulatorNames
-│   ├── 01-create-vm.ps1          # Crea VM + IP + firewall (una vez)
-│   ├── 02-setup-vm.ps1           # Instala Docker + Caddy (una vez)
-│   ├── 03-deploy.ps1 -SimId N    # Deploy simulador N
-│   ├── 04-ssh-tunnel.ps1 -SimId N # Tunnel al dashboard del sim N
-│   └── 05-backup.ps1 -SimId N    # Backup credenciales sim N → GCS
+│   ├── config.ps1                # Constants + Resolve-SimulatorNames
+│   ├── 01-create-vm.ps1          # Creates VM + IP + firewall (once)
+│   ├── 02-setup-vm.ps1           # Installs Docker + Caddy (once)
+│   ├── 03-deploy.ps1 -SimId N    # Deploys simulator N
+│   ├── 04-ssh-tunnel.ps1 -SimId N # Tunnel to simulator N's dashboard
+│   ├── 05-backup.ps1 -SimId N    # Backs up simulator N credentials → GCS
+│   └── test-send-message.ps1     # Sends a test message from each simulator
 └── README.md
 ```
 
 ## Quickstart
 
-### 1. Crear VM (una sola vez)
+### 1. Create the VM (once)
 
 ```powershell
-cd wa_api/infra/scripts
+cd infra/scripts
 .\01-create-vm.ps1
 ```
 
-Output: IP estática. Crear A records para todos los subdominios → misma IP.
+Output: static IP. Create A records for all subdomains → the same IP.
 
-### 2. Setup VM (una sola vez)
+### 2. Set up the VM (once)
 
 ```powershell
 .\02-setup-vm.ps1
 ```
 
-Instala Docker, crea red `wa-net` y despliega Caddy.
+Installs Docker, creates the `wa-net` network and deploys Caddy.
 
-### 3. Configurar .env.production.sN
+### 3. Configure .env.production.sN
 
 ```powershell
-cd wa_api
-cp infra/.env.production.example .env.production.s1
-# Editar: PHONE_NUMBER, ACCESS_TOKEN, PORT=3001
-# CALLBACK_URL, VERIFY_TOKEN y APP_SECRET son opcionales — omitir para instancias solo outbound.
+cp .env.example .env.production.s1
+# Edit: PHONE_NUMBER, ACCESS_TOKEN, PORT=3001
+# CALLBACK_URL, VERIFY_TOKEN and APP_SECRET are optional — omit them for outbound-only instances.
 ```
 
-### 4. Deploy simulador
+### 4. Deploy a simulator
 
 ```powershell
-cd wa_api/infra/scripts
+cd infra/scripts
 .\03-deploy.ps1 -SimId 1
 ```
 
-Copia código, build del container, regenera Caddyfile, recarga Caddy.
+Copies the code, builds the container, regenerates the Caddyfile and reloads Caddy.
 
-### 5. Vincular número (QR scan)
+### 5. Link the number (QR scan)
 
 ```powershell
 .\04-ssh-tunnel.ps1 -SimId 1
 ```
 
-1. Se abre un tunnel SSH que trae el puerto 3001 de la VM a tu PC
-2. Abrir `http://localhost:3001/dashboard` en el browser
-3. Escanear el QR con WhatsApp (Dispositivos vinculados → Vincular)
-4. Esperar a que muestre "Connected"
-5. Cerrar tunnel con Ctrl+C — wa_api sigue corriendo
+1. An SSH tunnel brings port 3001 of the VM to your PC
+2. Open `http://localhost:3001/dashboard` in the browser
+3. Scan the QR with WhatsApp (Linked devices → Link a device)
+4. Wait for it to show "Connected"
+5. Close the tunnel with Ctrl+C — wa_api keeps running
 
-### 6. Verificar
+### 6. Verify
 
 ```powershell
-# Health (público)
-curl https://wa-api-s1.cacsi.dev/health
+# Health (public)
+curl https://wa-api-s1.example.com/health
 
-# Dashboard (debe dar 403)
-curl https://wa-api-s1.cacsi.dev/dashboard
+# Dashboard (should return 403)
+curl https://wa-api-s1.example.com/dashboard
 
-# API sin token (debe dar 401)
-curl https://wa-api-s1.cacsi.dev/sim_pnid_001/messages
+# API without a token (should return 401)
+curl https://wa-api-s1.example.com/sim_pnid_001/messages
 
-# API con token
-curl -X POST https://wa-api-s1.cacsi.dev/sim_pnid_001/messages `
+# API with a token
+curl -X POST https://wa-api-s1.example.com/sim_pnid_001/messages `
   -H "Authorization: Bearer <ACCESS_TOKEN>" `
   -H "Content-Type: application/json" `
-  -d '{"messaging_product":"whatsapp","to":"51XXXXXXXXX","type":"text","text":{"body":"Hola"}}'
+  -d '{"messaging_product":"whatsapp","to":"15551234567","type":"text","text":{"body":"Hello"}}'
 ```
 
-## Operaciones
+## Operations
 
-### Redeploy (después de cambios)
+### Redeploy (after changes)
 
 ```powershell
 .\03-deploy.ps1 -SimId 1
 ```
 
-### Backup de credenciales
+### Credentials backup
 
 ```powershell
 .\05-backup.ps1 -SimId 1
 ```
 
-Sube `auth_info_baileys/` de ese sim a `gs://wa-sim-cacsi-backups/`.
+Uploads that simulator's `auth_info_baileys/` to your backup bucket (`gs://your-wa-sim-backups/`).
 
-### Ver logs
+### View logs
 
 ```powershell
-gcloud compute ssh ccisnedev@wa-sim-cacsi `
-  --project wa-api-simulator `
+gcloud compute ssh your-ssh-user@wa-sim `
+  --project your-gcp-project-id `
   --zone us-central1-b `
   --command "docker logs wa-api-s1 --tail 100 -f"
 ```
 
-### Restart un simulador
+### Restart a simulator
 
 ```powershell
-gcloud compute ssh ccisnedev@wa-sim-cacsi `
-  --project wa-api-simulator `
+gcloud compute ssh your-ssh-user@wa-sim `
+  --project your-gcp-project-id `
   --zone us-central1-b `
   --command "cd /opt/wa-api/s1 && docker compose restart"
 ```
 
-## Seguridad
+## Security
 
-| Capa | Protege | Mecanismo |
-|------|---------|-----------|
-| Firewall GCP | Solo puertos 80, 443, 22 | Tags `http-server`, `https-server` |
-| Caddy | `/dashboard`, `/api/session/*` → 403 | Caddyfile (auto-generado) |
-| Bearer token | API de mensajes/templates/media | Middleware `auth-token.ts` |
-| SSH tunnel | Dashboard solo accesible vía tunnel | `gcloud compute ssh -L` |
+| Layer | Protects | Mechanism |
+|-------|----------|-----------|
+| GCP firewall | Only ports 80, 443, 22 | Tags `http-server`, `https-server` |
+| Caddy | `/dashboard`, `/api/session/*` → 403 | Caddyfile (auto-generated) |
+| Bearer token | Messages/templates/media API | `auth-token.ts` middleware |
+| SSH tunnel | Dashboard reachable only through the tunnel | `gcloud compute ssh -L` |
+
+Never commit access tokens or `.env.production.*` files. The test script reads
+tokens from the `WA_API_S1_TOKEN` and `WA_API_S2_TOKEN` environment variables.
 
 ## CALLBACK_URL (webhook)
 
-wa_api envía webhooks de mensajes entrantes al `CALLBACK_URL` configurado.
-**Es opcional** — si se omite, los mensajes entrantes se reciben pero no se reenvían (fidelidad con Meta).
+wa_api sends inbound message webhooks to the configured `CALLBACK_URL`.
+**It is optional** — if omitted, inbound messages are received but not forwarded (fidelity with Meta).
 
-| Entorno | CALLBACK_URL |
-|---------|-------------|
-| Dev (help_api en tu PC) | `https://{id}.devtunnels.ms/api/v1/ingress/webhook` |
-| Producción | `https://help-api.cacsi.dev/api/v1/ingress/webhook` |
+| Environment | CALLBACK_URL |
+|-------------|--------------|
+| Local development | A tunnel URL pointing to your local app (e.g. `https://<tunnel-id>.example-tunnel.dev/webhook`) |
+| Production | `https://your-app.example.com/webhook` |
 
-Para desarrollo con devtunnel ver [devtunnel.md](devtunnel.md).
+## Costs
 
-## Costos
-
-| Recurso | Costo/mes |
-|---------|:---------:|
-| VM e2-small | ~$12.23 |
-| Disco 10 GB | ~$1.00 |
-| IP estática | $0.00 |
+| Resource | Cost/month |
+|----------|:----------:|
+| e2-small VM | ~$12.23 |
+| 10 GB disk | ~$1.00 |
+| Static IP | $0.00 |
 | GCS backups | ~$0.02 |
-| **Total (independiente de N sims)** | **~$13.25** |
+| **Total (independent of the number of sims)** | **~$13.25** |
 
-## Agregar nuevo simulador
+## Adding a new simulator
 
 ```powershell
-# 1. Crear .env
-cp infra/.env.production.example .env.production.sN
-# Editar PHONE_NUMBER, ACCESS_TOKEN, PORT=300N. Webhook es opcional.
+# 1. Create the .env
+cp .env.example .env.production.sN
+# Edit PHONE_NUMBER, ACCESS_TOKEN, PORT=300N. The webhook is optional.
 
 # 2. DNS
-# Crear A record: wa-api-sN.cacsi.dev → misma IP de wa-sim-cacsi
+# Create an A record: wa-api-sN.example.com → same IP as the VM
 
 # 3. Deploy
 .\03-deploy.ps1 -SimId N
-.\04-ssh-tunnel.ps1 -SimId N       # Escanear QR
+.\04-ssh-tunnel.ps1 -SimId N       # Scan the QR
 ```

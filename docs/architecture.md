@@ -1,47 +1,50 @@
-# wa_api — Arquitectura de despliegue
+# wa_api — Deployment architecture
 
-> Documento de referencia para el despliegue en producción de wa_api.  
-> ADR relacionado: [0002-host-on-compute-engine](adr/0002-host-on-compute-engine.md)
+> Reference document for deploying wa_api to production.  
+> Related ADR: [0002-host-on-compute-engine](adr/0002-host-on-compute-engine.md)
+>
+> All names, domains and identifiers below are placeholders. Replace `example.com`,
+> `your-gcp-project-id`, `your-ssh-user` and the phone numbers with your own values.
 
-## Qué es wa_api
+## What wa_api is
 
-wa_api es un **simulador completo e independiente** de la WhatsApp Cloud API de
-Meta. No es un componente de H.E.L.P. — es un producto autónomo que cualquier
-aplicación compatible con la Cloud API puede consumir sin modificaciones.
+wa_api is a **complete, standalone simulator** of Meta's WhatsApp Cloud API. It
+is an autonomous product that any application compatible with the Cloud API can
+consume without modifications.
 
-Funciona en ambas direcciones:
+It works in both directions:
 
 ```
-Outbound: App ──POST /{phoneId}/messages──► wa_api ──Baileys──► WhatsApp ──► usuario
-Inbound:  Usuario ──► WhatsApp ──Baileys──► wa_api ──POST CALLBACK_URL──► App
+Outbound: App ──POST /{phoneId}/messages──► wa_api ──Baileys──► WhatsApp ──► user
+Inbound:  User ──► WhatsApp ──Baileys──► wa_api ──POST CALLBACK_URL──► App
 ```
 
-El `CALLBACK_URL` es la dirección donde wa_api envía los webhooks de mensajes
-entrantes — simula exactamente el comportamiento de Meta (payload idéntico,
-firma HMAC-SHA256, reintentos). La app consumidora debe exponer un endpoint
-HTTP accesible desde la VM donde corre wa_api.
+`CALLBACK_URL` is the address where wa_api sends inbound message webhooks. It
+simulates Meta's behavior exactly (identical payload, HMAC-SHA256 signature,
+retries). The consuming app must expose an HTTP endpoint reachable from the VM
+where wa_api runs.
 
-**`CALLBACK_URL` es opcional**: si está ausente o vacío, los mensajes entrantes
-se reciben pero no se reenvían — silencioso, sin error. Esto replica fielmente
-a Meta, donde una app sin webhook registrado simplemente no recibe eventos.
+**`CALLBACK_URL` is optional**: if it is missing or empty, inbound messages are
+received but not forwarded — silently, without error. This faithfully replicates
+Meta, where an app without a registered webhook simply receives no events.
 
 ---
 
-## Diagrama de red
+## Network diagram
 
 ```
                         Internet
                            │
                     ┌──────┴──────┐
                     │  DNS A rec  │
-                    │  cacsi.dev  │
+                    │ example.com │
                     └──────┬──────┘
                            │
-              wa-api-s1.cacsi.dev
+              wa-api-s1.example.com
                            │
                     ┌──────┴──────┐
-                    │  IP estática │
-                    │  (reservada) │
+                    │ Static IP   │
+                    │ (reserved)  │
                     └──────┬──────┘
                            │
                ┌───────────┴───────────┐
@@ -49,7 +52,7 @@ a Meta, donde una app sin webhook registrado simplemente no recibe eventos.
                │  us-central1-a        │
                │                       │
                │  ┌─────────────────┐  │
-               │  │  Caddy :443     │──┼── HTTPS (público)
+               │  │  Caddy :443     │──┼── HTTPS (public)
                │  │  reverse proxy  │  │
                │  └────────┬────────┘  │
                │           │           │
@@ -60,125 +63,126 @@ a Meta, donde una app sin webhook registrado simplemente no recibe eventos.
                │           │           │
                │  ┌────────┴────────┐  │
                │  │  auth_info/     │  │   SSH tunnel
-               │  │  state.json     │──┼── :3001/dashboard (privado)
+               │  │  state.json     │──┼── :3001/dashboard (private)
                │  │  media/         │  │
                │  │  (persistent    │  │
                │  │   disk)         │  │
                │  └─────────────────┘  │
                └───────────────────────┘
                            │
-                    WebSocket saliente
+                    Outbound WebSocket
                     (WhatsApp servers)
 ```
 
-## Convención de nombres
+## Naming convention
 
-| Recurso | Patrón | Ejemplo |
-|---------|--------|---------|
-| Proyecto GCP | `wa-api-simulator` | — |
-| VM | `wa-sim-{org}-{N}` | `wa-sim-cacsi-1` |
-| IP estática | `wa-sim-{org}-{N}-ip` | `wa-sim-cacsi-1-ip` |
-| Subdominio | `wa-api-s{N}.cacsi.dev` | `wa-api-s1.cacsi.dev` |
+| Resource | Pattern | Example |
+|----------|---------|---------|
+| GCP project | `your-gcp-project-id` | — |
+| VM | `wa-sim-{org}-{N}` | `wa-sim-acme-1` |
+| Static IP | `wa-sim-{org}-{N}-ip` | `wa-sim-acme-1-ip` |
+| Subdomain | `wa-api-s{N}.example.com` | `wa-api-s1.example.com` |
 | Firewall rule | `allow-{protocol}-wa-sim` | `allow-https-wa-sim` |
-| GCS bucket (backups) | `wa-sim-{org}-backups` | `wa-sim-cacsi-backups` |
+| GCS bucket (backups) | `wa-sim-{org}-backups` | `wa-sim-acme-backups` |
 
-Cuando se necesite un segundo número (otra cooperativa u otro canal), se crea
-`wa-sim-cacsi-2` con `wa-api-s2.cacsi.dev`. Mismo proyecto, misma
-infraestructura, otro número de WhatsApp.
+When a second number is needed (another organization or another channel), create
+`wa-sim-acme-2` with `wa-api-s2.example.com`. Same project, same
+infrastructure, another WhatsApp number.
 
-### Instancias planificadas
+### Example instances
 
-| SimId | VM | Subdominio | Número | Webhook |
+| SimId | VM | Subdomain | Number | Webhook |
 |:-----:|----|-----------:|--------|:-------:|
-| 1 | `wa-sim-cacsi-1` | `wa-api-s1.cacsi.dev` | 51933182642 | Sí (devtunnel → help_api) |
-| 2 | `wa-sim-cacsi-2` | `wa-api-s2.cacsi.dev` | 51933152391 | No (solo outbound) |
+| 1 | `wa-sim-acme-1` | `wa-api-s1.example.com` | 15550000001 | Yes (forwarded to your app) |
+| 2 | `wa-sim-acme-2` | `wa-api-s2.example.com` | 15550000002 | No (outbound only) |
 
-## Stack por VM
+## Stack per VM
 
-| Componente | Versión | Puerto | Rol |
-|------------|---------|--------|-----|
-| Caddy | latest | 80, 443 | Reverse proxy + TLS automático |
-| wa_api | Node 20 Alpine | 3001 (interno) | Simulador WhatsApp Cloud API |
-| Docker | latest | — | Runtime de contenedores |
+| Component | Version | Port | Role |
+|-----------|---------|------|------|
+| Caddy | latest | 80, 443 | Reverse proxy + automatic TLS |
+| wa_api | Node 20 Alpine | 3001 (internal) | WhatsApp Cloud API simulator |
+| Docker | latest | — | Container runtime |
 
-## Exposición de puertos
+## Port exposure
 
-| Puerto | Protocolo | Acceso | Destino |
-|--------|-----------|--------|---------|
-| 443 | HTTPS | Público | Caddy → wa_api API |
-| 80 | HTTP | Público | Caddy (redirect → 443) |
-| 22 | SSH | IAP only | Administración |
-| 3001 | HTTP | Interno only | wa_api (no expuesto) |
+| Port | Protocol | Access | Destination |
+|------|----------|--------|-------------|
+| 443 | HTTPS | Public | Caddy → wa_api API |
+| 80 | HTTP | Public | Caddy (redirect → 443) |
+| 22 | SSH | IAP only | Administration |
+| 3001 | HTTP | Internal only | wa_api (not exposed) |
 
-El dashboard (`/dashboard`, `/api/session/*`) queda accesible solo vía
-SSH tunnel. Caddy bloquea estas rutas con `respond 403` — no llegan a wa_api
-desde internet. El tunnel conecta directamente al puerto 3001 de la VM:
+The dashboard (`/dashboard`, `/api/session/*`) is reachable only through an
+SSH tunnel. Caddy blocks these routes with `respond 403` — they never reach
+wa_api from the internet. The tunnel connects directly to port 3001 on the VM:
 
 ```
-Tu PC (Windows)                         VM en Google Cloud
+Your PC                                 VM on Google Cloud
 ┌─────────────────┐    SSH tunnel       ┌──────────────────┐
-│  Browser abre:  │◄═══════════════════►│  wa_api :3001    │
-│  localhost:3001 │  reenvía directo    │  /dashboard      │
-│  /dashboard     │  (sin pasar Caddy)  │  (web SPA)       │
+│  Browser opens: │◄═══════════════════►│  wa_api :3001    │
+│  localhost:3001 │  forwards directly  │  /dashboard      │
+│  /dashboard     │  (bypasses Caddy)   │  (web SPA)       │
 └─────────────────┘                     └──────────────────┘
 ```
 
 ```powershell
-gcloud compute ssh ccisnedev@wa-sim-cacsi-1 `
-  --project wa-api-simulator `
+gcloud compute ssh your-ssh-user@wa-sim-acme-1 `
+  --project your-gcp-project-id `
   --zone us-central1-a `
   -- -L 3001:localhost:3001
 ```
 
-Luego abrir `http://localhost:3001/dashboard` en el browser local.
+Then open `http://localhost:3001/dashboard` in the local browser.
 
-### Vincular número (QR scan)
+### Linking a number (QR scan)
 
-Se ejecuta al crear un nuevo simulador o si la sesión expira.
+Done when creating a new simulator or when the session expires.
 
-1. Abrir SSH tunnel (comando anterior)
-2. Abrir `http://localhost:3001/dashboard` en el browser
-3. En el teléfono: WhatsApp → Dispositivos vinculados → Vincular
-4. Escanear el QR del dashboard
-5. Esperar ~5s — dashboard muestra "Connected"
-6. Verificar: `GET http://localhost:3001/health` → `{ status: connected }`
-7. Cerrar tunnel (Ctrl+C) — wa_api sigue corriendo
+1. Open the SSH tunnel (previous command)
+2. Open `http://localhost:3001/dashboard` in the browser
+3. On the phone: WhatsApp → Linked devices → Link a device
+4. Scan the QR code from the dashboard
+5. Wait ~5s — the dashboard shows "Connected"
+6. Verify: `GET http://localhost:3001/health` → `{ status: connected }`
+7. Close the tunnel (Ctrl+C) — wa_api keeps running
 
-No requiere re-scan en: reinicios de VM, deploys, crashes (auto-reconnect).
-Sí requiere re-scan en: sesión expirada, ban, o uso de WhatsApp Web en otro browser.
+No re-scan needed after: VM restarts, deploys, crashes (auto-reconnect).
+Re-scan needed after: expired session, ban, or WhatsApp Web used in another browser.
 
-## Persistencia
+## Persistence
 
-| Dato | Ubicación | Backup |
-|------|-----------|--------|
-| `auth_info_baileys/` | Disco persistente VM | Diario → GCS bucket |
-| `state.json` | Disco persistente VM | Diario → GCS bucket |
-| `media/` | Disco persistente VM | Opcional |
+| Data | Location | Backup |
+|------|----------|--------|
+| `auth_info_baileys/` | VM persistent disk | Daily → GCS bucket |
+| `state.json` | VM persistent disk | Daily → GCS bucket |
+| `media/` | VM persistent disk | Optional |
 
-**Pérdida de `auth_info_baileys/` = re-scan de QR obligatorio.**
-El backup diario a GCS minimiza el impacto de un disco corrupto.
+**Losing `auth_info_baileys/` = mandatory QR re-scan.**
+The daily GCS backup minimizes the impact of a corrupted disk.
 
-## Flujo de despliegue
+## Deployment flow
 
 ```
-Developer (Windows)
+Developer
        │
-       ├── 01-create-vm.ps1      →  Crea VM + IP + firewall en GCP
-       ├── 02-setup-vm.ps1       →  Instala Docker + Caddy en la VM
-       ├── 03-deploy.ps1         →  Build + deploy wa_api container
-       ├── 04-ssh-tunnel.ps1     →  Abre tunnel para QR scan
-       └── 05-backup.ps1         →  Backup manual a GCS
+       ├── 01-create-vm.ps1      →  Creates VM + IP + firewall on GCP
+       ├── 02-setup-vm.ps1       →  Installs Docker + Caddy on the VM
+       ├── 03-deploy.ps1         →  Builds + deploys the wa_api container
+       ├── 04-ssh-tunnel.ps1     →  Opens a tunnel for the QR scan
+       └── 05-backup.ps1         →  Manual backup to GCS
 ```
 
-Todos los scripts usan `ccisnedev` como usuario SSH (explícito, no default).
+All scripts use an explicit SSH user (configured in `infra/scripts/config.ps1`
+or through `WA_SSH_USER`), never a default.
 
-## Estimación de costos
+## Cost estimate
 
-| Recurso | Costo/mes |
-|---------|:---------:|
-| VM e2-small (us-central1) | ~$12.23 |
-| Disco balanced 10 GB | ~$1.00 |
-| IP estática (en uso) | $0.00 |
+| Resource | Cost/month |
+|----------|:----------:|
+| e2-small VM (us-central1) | ~$12.23 |
+| Balanced disk 10 GB | ~$1.00 |
+| Static IP (in use) | $0.00 |
 | GCS bucket (backups, <1 GB) | ~$0.02 |
 | Egress (<1 GB) | ~$0.00 |
-| **Total por simulador** | **~$13.25** |
+| **Total per simulator** | **~$13.25** |

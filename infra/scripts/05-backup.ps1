@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
-  Backup de auth_info_baileys y state.json de un simulador a GCS.
+  Backs up a simulator's auth_info_baileys and state.json to GCS.
 .PARAMETER SimId
-  Identificador numérico del simulador (1, 2, 3...).
+  Numeric simulator identifier (1, 2, 3...).
 .EXAMPLE
   .\05-backup.ps1 -SimId 1
 #>
@@ -36,31 +36,31 @@ function Invoke-VmSsh {
     --command $Command
 }
 
-# ── 1. Crear bucket si no existe ──
-Write-Host '[1/3] Verificando bucket...' -ForegroundColor Yellow
+# ── 1. Create the bucket if it does not exist ──
+Write-Host '[1/3] Checking bucket...' -ForegroundColor Yellow
 $null = gsutil ls $GcsBucket 2>$null
 $bucketExists = $LASTEXITCODE -eq 0
 
 if (-not $bucketExists) {
   gsutil mb -p $GcpProject -l $GcpRegion $GcsBucket
   Assert-LastExitCode 'Bucket creation'
-  Write-Host "  Bucket creado: $GcsBucket" -ForegroundColor Green
+  Write-Host "  Bucket created: $GcsBucket" -ForegroundColor Green
 } else {
-  Write-Host "  Bucket existe: $GcsBucket" -ForegroundColor Green
+  Write-Host "  Bucket exists: $GcsBucket" -ForegroundColor Green
 }
 
-# ── 2. Comprimir en la VM ──
-Write-Host '[2/3] Comprimiendo credenciales en la VM...' -ForegroundColor Yellow
+# ── 2. Compress on the VM ──
+Write-Host '[2/3] Compressing credentials on the VM...' -ForegroundColor Yellow
 $BackupFile = "wa-api-s${SimId}-backup-${Timestamp}.tar.gz"
 $LocalBackupFile = Join-Path $env:TEMP $BackupFile
 
 Invoke-VmSsh "cd $($names.RemoteSimDir) && tar -czf /tmp/$BackupFile auth_info_baileys/ state.json 2>/dev/null || tar -czf /tmp/$BackupFile auth_info_baileys/"
 Assert-LastExitCode 'VM backup archive'
 
-Write-Host "  Comprimido: $BackupFile" -ForegroundColor Green
+Write-Host "  Compressed: $BackupFile" -ForegroundColor Green
 
-# ── 3. Descargar desde la VM y subir con credenciales locales ──
-Write-Host '[3/3] Subiendo a GCS...' -ForegroundColor Yellow
+# ── 3. Download from the VM and upload with local credentials ──
+Write-Host '[3/3] Uploading to GCS...' -ForegroundColor Yellow
 gcloud compute scp "${SshUser}@${VmName}:/tmp/$BackupFile" $LocalBackupFile `
   --project $GcpProject `
   --zone $GcpZone
@@ -76,5 +76,5 @@ try {
 
 Write-Host "  Backup: ${GcsBucket}/${BackupFile}" -ForegroundColor Green
 Write-Host ''
-Write-Host '  Para restaurar:' -ForegroundColor Cyan
+Write-Host '  To restore:' -ForegroundColor Cyan
 Write-Host "  gsutil cp ${GcsBucket}/${BackupFile} . && tar -xzf $BackupFile"

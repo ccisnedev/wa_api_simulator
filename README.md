@@ -1,72 +1,68 @@
 # WhatsApp API Simulator
 
-> Simulador local de la WhatsApp Cloud API de Meta, basado en **Baileys v7** + **Express 4** + **TypeScript (ESM)**.
+> A local simulator of Meta's WhatsApp Cloud API, built on **Baileys v7** + **Express 4** + **TypeScript (ESM)**.
 
 ---
 
-## Descripción
+## Description
 
-El simulador expone endpoints compatibles con la API de Meta para WhatsApp Business y toma la paridad de contrato como objetivo de diseño. Cualquier aplicación que consuma la Cloud API de Meta debe poder usar este simulador sin cambios en su integración principal. La migración objetivo es pasar a Meta real con cambios mínimos de configuración, no con reescritura de flujos.
+The simulator exposes endpoints compatible with Meta's WhatsApp Business API and treats contract parity as its design goal. Any application that consumes Meta's Cloud API should be able to use this simulator without changes to its main integration. The target migration path is moving to the real Meta API with minimal configuration changes, not by rewriting flows.
 
-## Objetivo de diseño
+## Design goal
 
-El objetivo del simulador es **paridad de contrato** con la WhatsApp Cloud API de Meta.
+The simulator's goal is **contract parity** with Meta's WhatsApp Cloud API.
 
-- Una aplicación cliente debe poder integrarse aquí primero y luego migrar a Meta con el menor cambio posible.
-- La migración objetivo es: cambiar la URL base y registrar el webhook en Meta Dashboard.
-- La superficie pública del producto son los endpoints **Meta-compatible**.
-- Los endpoints `/health`, `/dashboard` y `/api/session/*` existen solo como plano administrativo del simulador.
-- La prioridad de diseño es **fidelidad de contrato** por encima de amplitud funcional: rutas, auth, payloads, códigos de error, webhooks y semántica observable importan más que agregar features generales de WhatsApp.
+- A client application should be able to integrate here first and then migrate to Meta with the smallest possible change.
+- The target migration is: change the base URL and register the webhook in the Meta Dashboard.
+- The public surface of the product is the **Meta-compatible** endpoints.
+- The `/health`, `/dashboard` and `/api/session/*` endpoints exist only as the simulator's administrative plane.
+- The design priority is **contract fidelity** over functional breadth: routes, auth, payloads, error codes, webhooks and observable semantics matter more than adding general WhatsApp features.
 
-En otras palabras: esto no busca ser un gateway genérico de automatización de WhatsApp. Busca ser un paso previo real a la integración con Meta.
+In other words: this is not meant to be a generic WhatsApp automation gateway. It is meant to be a realistic stepping stone before integrating with Meta.
 
-Referencias de diseño:
-- Spec ejecutable: [docs/spec/HELP_whatsapp_simulator_spec.md](docs/spec/HELP_whatsapp_simulator_spec.md)
-- Checklist operativa: [docs/meta-compatibility-checklist.md](docs/meta-compatibility-checklist.md)
-- Roadmap de producto: [docs/roadmap.md](docs/roadmap.md)
+Design references:
+- Compatibility checklist: [docs/meta-compatibility-checklist.md](docs/meta-compatibility-checklist.md)
+- Product roadmap: [docs/roadmap.md](docs/roadmap.md)
+- Deployment architecture: [docs/architecture.md](docs/architecture.md)
 
-El roadmap del proyecto está gobernado por una regla simple: si una decisión no
-acerca al simulador al escenario donde migrar a Meta implica cambiar
-configuración en lugar de reescribir flujos, entonces no está alineada con el
-objetivo principal del producto.
+The project roadmap is governed by a simple rule: if a decision does not bring
+the simulator closer to the scenario where migrating to Meta means changing
+configuration instead of rewriting flows, it is not aligned with the main
+goal of the product.
 
-Funcionalidades principales:
-- Envío/recepción de mensajes vía Baileys (WhatsApp Web)
-- Resolución outbound PN → LID cuando el mapping está disponible
-- Webhooks con firma HMAC-SHA256 idénticos a los de Meta
-- Validación de ventana de 24 horas (status `failed` con error `131047`, como Meta)
-- Templates hardcodeados con resolución de parámetros
-- Descarga eager de media + endpoints de acceso
-- Dashboard web para gestión de sesión (QR, estado, logout)
-- Logs de updates y receipts para depurar entrega saliente
+Main features:
+- Sending/receiving messages through Baileys (WhatsApp Web)
+- Outbound PN → LID resolution when the mapping is available
+- Webhooks signed with HMAC-SHA256, identical to Meta's
+- 24-hour window validation (`failed` status with error `131047`, like Meta)
+- Built-in templates with parameter resolution
+- Eager media download + access endpoints
+- Web dashboard for session management (QR, status, logout)
+- Update and receipt logs to debug outbound delivery
 
 ---
 
-## Requisitos previos
+## Prerequisites
 
-- **Node.js 20 LTS** o superior
-- Un teléfono con WhatsApp para vincular la sesión
+- **Node.js 20 LTS** or later
+- A phone with WhatsApp to link the session
 
 ---
 
 ## Setup
 
 ```bash
-# 1. Instalar dependencias
+# 1. Install dependencies
 npm install
 
-# 2. Configurar variables de entorno
+# 2. Configure environment variables
 cp .env.example .env
-# Editar .env con tus valores
+# Edit .env with your values
 
-# Matar si hay algo en :3001
-Get-NetTCPConnection -LocalPort 3001 -ErrorAction SilentlyContinue |
-  ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
-
-# 3. Iniciar en modo desarrollo
+# 3. Start in development mode
 npm run dev
 
-# 4. Abrir el dashboard para vincular WhatsApp
+# 4. Open the dashboard to link WhatsApp
 # http://localhost:3001/dashboard
 ```
 
@@ -74,13 +70,13 @@ npm run dev
 
 ## Scripts
 
-| Comando | Descripción |
+| Command | Description |
 |---|---|
-| `npm run dev` | Inicia con hot-reload (tsx watch) |
-| `npm run build` | Compila TypeScript a `dist/` |
-| `npm start` | Ejecuta la versión compilada |
-| `npm test` | Ejecuta todos los tests (Vitest) |
-| `npm run test:watch` | Tests en modo watch |
+| `npm run dev` | Starts with hot reload (tsx watch) |
+| `npm run build` | Compiles TypeScript to `dist/` |
+| `npm start` | Runs the compiled build |
+| `npm test` | Runs all tests (Vitest) |
+| `npm run test:watch` | Tests in watch mode |
 
 ---
 
@@ -88,102 +84,102 @@ npm run dev
 
 ### Meta-compatible (Cloud API, Graph v27.0)
 
-Contrato público de wa_api: el mismo que la WhatsApp Cloud API de Meta. Todas las rutas aceptan
-el prefijo de versión (`/v27.0/...`, cualquier `vNN.N`) y también sin prefijo. Autenticación con
-`Authorization: Bearer {ACCESS_TOKEN}` (o `?access_token=`); los errores tienen la forma Graph
+wa_api's public contract: the same as Meta's WhatsApp Cloud API. All routes accept
+the version prefix (`/v27.0/...`, any `vNN.N`) and also work without a prefix. Authentication uses
+`Authorization: Bearer {ACCESS_TOKEN}` (or `?access_token=`); errors have the Graph shape
 (`{ error: { message: "(#code) title", type, code, error_data: { messaging_product, details }, fbtrace_id } }`).
 
-| Método | Ruta | Descripción |
+| Method | Path | Description |
 |---|---|---|
-| `POST` | `/{phone-number-id}/messages` | Enviar mensaje; también marcar como leído (+ indicador de escritura) |
-| `POST` | `/{phone-number-id}/media` | Subir media (multipart: `file`, `type`, `messaging_product`) → `{ id }` |
+| `POST` | `/{phone-number-id}/messages` | Send a message; also mark as read (+ typing indicator) |
+| `POST` | `/{phone-number-id}/media` | Upload media (multipart: `file`, `type`, `messaging_product`) → `{ id }` |
 | `GET` | `/{media-id}` | `{ messaging_product, url, mime_type, sha256, file_size, id }` |
 | `DELETE` | `/{media-id}` | `{ success: true }` |
-| `GET` | `{url}` devuelta por `GET /{media-id}` | Descarga binaria; requiere bearer, expira a los 5 min (404 si no) |
-| `GET` | `/{waba-id}/message_templates` | Templates disponibles (formato Meta) |
-| `GET` | `/webhook` | Verificación `hub.challenge` |
+| `GET` | `{url}` returned by `GET /{media-id}` | Binary download; requires bearer, expires after 5 min (404 otherwise) |
+| `GET` | `/{waba-id}/message_templates` | Available templates (Meta format) |
+| `GET` | `/webhook` | `hub.challenge` verification |
 
-#### Matriz de contrato
+#### Contract matrix
 
-| Funcionalidad | Meta Cloud API | wa_api |
+| Feature | Meta Cloud API | wa_api |
 |---|---|---|
-| Rutas versionadas `/vNN.N/` | Sí | Sí |
-| Errores Graph (`190`, `100`, `131000`, `131008/9`, `131047`, `131048`, `131051`, `131052/3`, `132000/1/12`) | Sí | Sí (los que aplican a un número 1:1) |
-| Respuesta de envío `{messaging_product, contacts[{input, wa_id}], messages[{id}]}` | Sí | Sí (`message_status: "accepted"` en templates) |
-| `wamid` reutilizable (mark-as-read, `context`, reacciones) | Sí | Sí (`wamid.` + clave Baileys en base64url) |
-| text (+ `preview_url`) | Sí | Sí |
-| template | Sí (render nativo) | Validado (idioma `132001`, parámetros `132000`) y entregado como texto |
-| image / video / audio / document / sticker por `id` o `link` | Sí | Sí (límites de tamaño y MIME de Meta; link fallido → `failed` `131053`) |
-| reaction / location / contacts | Sí | Sí |
-| `context.message_id` (responder citando) | Sí | Sí |
-| interactive (botones, listas, CTA, flows) | Sí | No → `131051` (WhatsApp Web no los entrega) |
-| Grupos (`recipient_type: group`), BSUID (`recipient`) | Sí | No → `131009` |
-| Fuera de ventana 24 h | 200 + webhook `failed` `131047` | Igual |
-| Marcar como leído + `typing_indicator` | Sí | Sí (el indicador se apaga a los 25 s o al responder) |
-| Webhook `statuses` sent/delivered/read/failed | Sí | Sí (+ `played`; `pricing` PMP, sin `conversation`) |
-| Webhook `messages` text/image/video/audio/document/sticker/location/contacts/reaction/interactive/button | Sí | Sí |
-| Webhook `unsupported` con `errors` | Sí | Sí (`131051`; media no descargable → `131052`) |
-| Subir / consultar / borrar media; URL con bearer y 5 min | Sí | Sí (ids expiran a 30 días subidos / 7 días recibidos) |
-| Firma `X-Hub-Signature-256` y reintentos | Sí (hasta 7 días) | Sí (5 intentos con backoff) |
+| Versioned routes `/vNN.N/` | Yes | Yes |
+| Graph errors (`190`, `100`, `131000`, `131008/9`, `131047`, `131048`, `131051`, `131052/3`, `132000/1/12`) | Yes | Yes (those that apply to a 1:1 number) |
+| Send response `{messaging_product, contacts[{input, wa_id}], messages[{id}]}` | Yes | Yes (`message_status: "accepted"` for templates) |
+| Reusable `wamid` (mark-as-read, `context`, reactions) | Yes | Yes (`wamid.` + Baileys key in base64url) |
+| text (+ `preview_url`) | Yes | Yes |
+| template | Yes (native rendering) | Validated (language `132001`, parameters `132000`) and delivered as text |
+| image / video / audio / document / sticker by `id` or `link` | Yes | Yes (Meta's size and MIME limits; failed link → `failed` `131053`) |
+| reaction / location / contacts | Yes | Yes |
+| `context.message_id` (reply with quote) | Yes | Yes |
+| interactive (buttons, lists, CTA, flows) | Yes | No → `131051` (WhatsApp Web does not deliver them) |
+| Groups (`recipient_type: group`), BSUID (`recipient`) | Yes | No → `131009` |
+| Outside the 24 h window | 200 + `failed` webhook `131047` | Same |
+| Mark as read + `typing_indicator` | Yes | Yes (the indicator turns off after 25 s or on reply) |
+| `statuses` webhook sent/delivered/read/failed | Yes | Yes (+ `played`; `pricing` PMP, no `conversation`) |
+| `messages` webhook text/image/video/audio/document/sticker/location/contacts/reaction/interactive/button | Yes | Yes |
+| `unsupported` webhook with `errors` | Yes | Yes (`131051`; non-downloadable media → `131052`) |
+| Upload / query / delete media; bearer URL valid for 5 min | Yes | Yes (ids expire after 30 days uploaded / 7 days received) |
+| `X-Hub-Signature-256` signature and retries | Yes (up to 7 days) | Yes (5 attempts with backoff) |
 
-Documentación de referencia (consultada para Graph v27.0):
+Reference documentation (consulted for Graph v27.0):
 
-- Changelog Graph API: https://developers.facebook.com/documentation/development/graph-api/changelog
+- Graph API changelog: https://developers.facebook.com/documentation/development/graph-api/changelog
 - Send messages: https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages
-- Messages API (referencia): https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-phone-number/message-api
+- Messages API (reference): https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-phone-number/message-api
 - Mark as read: https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/mark-message-as-read
 - Typing indicators: https://developers.facebook.com/documentation/business-messaging/whatsapp/typing-indicators
 - Media: https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media
-- Webhooks: https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint y https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages
-- Códigos de error: https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes
+- Webhooks: https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint and https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages
+- Error codes: https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes
 
-### Internos (simulador)
+### Internal (simulator)
 
-Estos endpoints no forman parte de la compatibilidad con Meta. Existen para operar, diagnosticar y re-vincular el simulador durante desarrollo o despliegue.
+These endpoints are not part of Meta compatibility. They exist to operate, diagnose and re-link the simulator during development or deployment.
 
-| Método | Ruta | Descripción |
+| Method | Path | Description |
 |---|---|---|
-| `GET` | `/health` | Estado de la sesión Baileys |
-| `GET` | `/dashboard` | Dashboard web (QR, estado, logout) |
-| `GET` | `/api/session/status` | Estado JSON de la sesión |
-| `POST` | `/api/session/logout` | Cerrar sesión y borrar credenciales |
-| `POST` | `/api/session/reconnect` | Reconectar sesión |
+| `GET` | `/health` | Baileys session status |
+| `GET` | `/dashboard` | Web dashboard (QR, status, logout) |
+| `GET` | `/api/session/status` | Session status as JSON |
+| `POST` | `/api/session/logout` | Log out and delete credentials |
+| `POST` | `/api/session/reconnect` | Reconnect the session |
 
 ---
 
 ## Dashboard
 
-Accede a `http://localhost:3001/dashboard` para:
+Open `http://localhost:3001/dashboard` to:
 
-1. **Vincular WhatsApp** — Escanea el código QR desde tu teléfono
-2. **Ver estado** — Indicador de conexión (connected/connecting/disconnected)
-3. **Cerrar sesión** — Botón para desconectar y borrar credenciales
-4. **Reconectar** — Botón para reiniciar la conexión
+1. **Link WhatsApp** — Scan the QR code from your phone
+2. **View status** — Connection indicator (connected/connecting/disconnected)
+3. **Log out** — Button to disconnect and delete credentials
+4. **Reconnect** — Button to restart the connection
 
-El dashboard hace polling cada 2 segundos al endpoint `/api/session/status`.
+The dashboard polls the `/api/session/status` endpoint every 2 seconds.
 
 ---
 
-## Variables de entorno
+## Environment variables
 
-| Variable | Requerida | Default | Descripción |
+| Variable | Required | Default | Description |
 |---|---|---|---|
-| `PORT` | No | `3001` | Puerto del servidor |
-| `PHONE_NUMBER` | Sí | — | Número de teléfono vinculado |
-| `PHONE_NUMBER_ID` | Sí | — | ID del número (para rutas Meta) |
-| `WABA_ID` | Sí | — | WhatsApp Business Account ID |
-| `ACCESS_TOKEN` | Sí | — | Token de autenticación para endpoints |
-| `CALLBACK_URL` | Sí | — | URL donde enviar webhooks |
-| `VERIFY_TOKEN` | Sí | — | Token para verificación hub.challenge |
-| `APP_SECRET` | Sí | — | Secreto para firma HMAC de webhooks |
-| `MEDIA_DIR` | No | `./media` | Directorio para archivos de media |
-| `MEDIA_MAX_SIZE_MB` | No | `100` | Tamaño máximo de media recibida o descargada por `link`, en MB |
-| `PUBLIC_BASE_URL` | No | `http://localhost:{PORT}` | URL pública de wa_api para las URLs de descarga de media |
-| `TEMPLATES_FILE` | No | — | JSON con templates adicionales en formato Meta |
+| `PORT` | No | `3001` | Server port |
+| `PHONE_NUMBER` | Yes | — | Linked phone number |
+| `PHONE_NUMBER_ID` | Yes | — | Phone number ID (for Meta routes) |
+| `WABA_ID` | Yes | — | WhatsApp Business Account ID |
+| `ACCESS_TOKEN` | Yes | — | Authentication token for endpoints |
+| `CALLBACK_URL` | Yes | — | URL where webhooks are sent |
+| `VERIFY_TOKEN` | Yes | — | Token for `hub.challenge` verification |
+| `APP_SECRET` | Yes | — | Secret for webhook HMAC signing |
+| `MEDIA_DIR` | No | `./media` | Directory for media files |
+| `MEDIA_MAX_SIZE_MB` | No | `100` | Maximum size of received media or media downloaded via `link`, in MB |
+| `PUBLIC_BASE_URL` | No | `http://localhost:{PORT}` | Public wa_api URL used for media download URLs |
+| `TEMPLATES_FILE` | No | — | JSON file with additional templates in Meta format |
 
 ---
 
-## Arquitectura
+## Architecture
 
 ```
 ┌─────────────────────────────────────────────┐
@@ -214,42 +210,42 @@ El dashboard hace polling cada 2 segundos al endpoint `/api/session/status`.
 
 ## Troubleshooting
 
-| Problema | Solución |
+| Problem | Solution |
 |---|---|
-| QR no aparece en dashboard | Verificar que el servidor está corriendo. Revisar logs por errores de Baileys. |
-| Sesión se desconecta frecuentemente | Normal en WhatsApp Web. El simulador reconecta automáticamente (máx 5 intentos con backoff). |
-| Status `failed` con `131047` tras enviar | La ventana de 24h expiró. El usuario debe enviar un mensaje primero, o usar un template. |
-| `503` al enviar mensaje + `/health` desconectado | La sesión fue invalidada o reemplazada. Re-vincular por QR. Ver [docs/alerta-conflicto-sesion.md](docs/alerta-conflicto-sesion.md). |
-| `401 Unauthorized` en endpoints | Verificar que el header `Authorization: Bearer {ACCESS_TOKEN}` es correcto. |
-| Media no se descarga | Verificar permisos de escritura en `MEDIA_DIR`. |
-| `statusCode=401` + container en loop | **Bloqueo temporal de WhatsApp.** Ver [docs/alerta-bloqueo.md](docs/alerta-bloqueo.md). |
+| QR does not appear in the dashboard | Check that the server is running. Review the logs for Baileys errors. |
+| Session disconnects frequently | Normal with WhatsApp Web. The simulator reconnects automatically (max 5 attempts with backoff). |
+| `failed` status with `131047` after sending | The 24h window has expired. The user must send a message first, or use a template. |
+| `503` when sending a message + `/health` disconnected | The session was invalidated or replaced. Re-link via QR. See [docs/alert-session-conflict.md](docs/alert-session-conflict.md). |
+| `401 Unauthorized` on endpoints | Check that the `Authorization: Bearer {ACCESS_TOKEN}` header is correct. |
+| Media is not downloaded | Check write permissions on `MEDIA_DIR`. |
+| `statusCode=401` + container in a restart loop | **Temporary WhatsApp block.** See [docs/alert-temporary-block.md](docs/alert-temporary-block.md). |
 
 ---
 
-## Criterio de aceptación
+## Acceptance criteria
 
-El simulador cumple su objetivo cuando una aplicación cliente puede usar los endpoints Meta-compatible y luego apuntar a Meta real con cambios mínimos, idealmente solo:
+The simulator meets its goal when a client application can use the Meta-compatible endpoints and then point to the real Meta API with minimal changes, ideally only:
 
-1. Cambiar la URL base.
-2. Registrar el webhook en Meta Dashboard.
-3. Mantener el mismo manejo de auth, payloads, errores y webhooks.
+1. Changing the base URL.
+2. Registering the webhook in the Meta Dashboard.
+3. Keeping the same handling of auth, payloads, errors and webhooks.
 
-Usa [docs/meta-compatibility-checklist.md](docs/meta-compatibility-checklist.md) como checklist de release y de diseño.
-Usa [docs/roadmap.md](docs/roadmap.md) como guía para priorizar trabajo sin desviar el producto hacia un contrato distinto al de Meta.
+Use [docs/meta-compatibility-checklist.md](docs/meta-compatibility-checklist.md) as the release and design checklist.
+Use [docs/roadmap.md](docs/roadmap.md) as a guide to prioritize work without drifting toward a contract different from Meta's.
 
 ---
 
-## Stack técnico
+## Tech stack
 
-| Capa | Tecnología |
+| Layer | Technology |
 |---|---|
 | Runtime | Node.js 20 LTS |
-| Framework HTTP | Express 4 |
+| HTTP framework | Express 4 |
 | WhatsApp | @whiskeysockets/baileys v7 |
-| Lenguaje | TypeScript (ESM) |
+| Language | TypeScript (ESM) |
 | Tests | Vitest |
-| Persistencia | JSON file (`state.json`) |
-| Media | Sistema de archivos local |
+| Persistence | JSON file (`state.json`) |
+| Media | Local file system |
 
 ---
 

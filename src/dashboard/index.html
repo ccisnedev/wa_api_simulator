@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -79,7 +79,7 @@
     <h1>WhatsApp API Simulator</h1>
     <p class="subtitle">Session Dashboard</p>
 
-    <div id="status-badge" class="status-badge status-disconnected">desconectado</div>
+    <div id="status-badge" class="status-badge status-disconnected">disconnected</div>
 
     <div id="status-msg" class="status-msg" style="display:none;"></div>
 
@@ -87,7 +87,7 @@
 
     <div id="qr-container" style="display:none;">
       <img id="qr-image" alt="QR Code" />
-      <p class="qr-instructions">Abre WhatsApp &gt; Dispositivos vinculados &gt;<br>Vincular dispositivo &gt; Escanea el código QR</p>
+      <p class="qr-instructions">Open WhatsApp &gt; Linked devices &gt;<br>Link a device &gt; Scan the QR code</p>
     </div>
 
     <div id="spinner-container" style="display:none;">
@@ -95,11 +95,11 @@
     </div>
 
     <div class="actions">
-      <button id="btn-logout" class="btn btn-danger" style="display:none;" onclick="doLogout()">Cerrar sesión</button>
-      <button id="btn-cancel-pairing" class="btn btn-danger" style="display:none;" onclick="doCancelPairing()">Cancelar</button>
-      <button id="btn-link" class="btn btn-primary" style="display:none;" onclick="doReconnect()">Vincular dispositivo</button>
-      <button id="btn-reload-qr" class="btn btn-primary" style="display:none;" onclick="doReconnect()">Recargar QR</button>
-      <button id="btn-use-here" class="btn btn-primary" style="display:none;" onclick="doReconnect()">Usar aquí</button>
+      <button id="btn-logout" class="btn btn-danger" style="display:none;" onclick="doLogout()">Log out</button>
+      <button id="btn-cancel-pairing" class="btn btn-danger" style="display:none;" onclick="doCancelPairing()">Cancel</button>
+      <button id="btn-link" class="btn btn-primary" style="display:none;" onclick="doReconnect()">Link device</button>
+      <button id="btn-reload-qr" class="btn btn-primary" style="display:none;" onclick="doReconnect()">Reload QR</button>
+      <button id="btn-use-here" class="btn btn-primary" style="display:none;" onclick="doReconnect()">Use here</button>
     </div>
   </div>
 
@@ -124,7 +124,7 @@
         const data = await res.json();
         updateUI(data);
       } catch {
-        updateUI({ status: 'error', statusMessage: 'No se pudo conectar al servidor' });
+        updateUI({ status: 'error', statusMessage: 'Could not connect to the server' });
       }
     }
 
@@ -154,15 +154,15 @@
       switch (data.status) {
         case 'idle':
           badge.classList.add('status-disconnected');
-          badge.textContent = 'desconectado';
-          showStatusMessage(data.statusMessage || 'No hay sesión vinculada');
+          badge.textContent = 'disconnected';
+          showStatusMessage(data.statusMessage || 'No linked session');
           btnLink.style.display = 'inline-block';
           currentQR = '';
           break;
 
         case 'pairing_qr':
           badge.classList.add('status-connecting');
-          badge.textContent = 'vinculando';
+          badge.textContent = 'linking';
           btnCancelPairing.style.display = 'inline-block';
           if (data.qrDataUrl && data.qr !== currentQR) {
             currentQR = data.qr;
@@ -175,47 +175,47 @@
 
         case 'qr_expired':
           badge.classList.add('status-connecting');
-          badge.textContent = 'QR expirado';
-          showStatusMessage(data.statusMessage || 'El código QR expiró');
+          badge.textContent = 'QR expired';
+          showStatusMessage(data.statusMessage || 'The QR code has expired');
           btnReloadQr.style.display = 'inline-block';
           currentQR = '';
           break;
 
         case 'connecting':
           badge.classList.add('status-connecting');
-          badge.textContent = 'conectando';
+          badge.textContent = 'connecting';
           spinnerContainer.style.display = 'block';
           btnCancelPairing.style.display = 'inline-block';
-          showStatusMessage(data.statusMessage || 'Conectando a WhatsApp…');
+          showStatusMessage(data.statusMessage || 'Connecting to WhatsApp…');
           break;
 
         case 'connected':
           badge.classList.add('status-connected');
-          badge.textContent = 'conectado';
+          badge.textContent = 'connected';
           phoneDisplay.style.display = 'block';
-          phoneDisplay.textContent = data.phone || 'Teléfono conectado';
+          phoneDisplay.textContent = data.phone || 'Phone connected';
           btnLogout.style.display = 'inline-block';
           currentQR = '';
           break;
 
         case 'replaced':
           badge.classList.add('status-replaced');
-          badge.textContent = 'reemplazado';
-          showStatusMessage(data.statusMessage || 'WhatsApp está abierto en otro dispositivo');
+          badge.textContent = 'replaced';
+          showStatusMessage(data.statusMessage || 'WhatsApp is open on another device');
           btnUseHere.style.display = 'inline-block';
           break;
 
         case 'error':
           badge.classList.add('status-disconnected');
           badge.textContent = 'error';
-          showStatusMessage(data.statusMessage || 'Error desconocido');
+          showStatusMessage(data.statusMessage || 'Unknown error');
           btnLink.style.display = 'inline-block';
           currentQR = '';
           break;
 
         default:
           badge.classList.add('status-disconnected');
-          badge.textContent = data.status || 'desconocido';
+          badge.textContent = data.status || 'unknown';
           currentQR = '';
       }
     }
