@@ -24,6 +24,7 @@ Design references:
 - Compatibility checklist: [docs/meta-compatibility-checklist.md](docs/meta-compatibility-checklist.md)
 - Product roadmap: [docs/roadmap.md](docs/roadmap.md)
 - Deployment architecture: [docs/architecture.md](docs/architecture.md)
+- Meta official integration (MCP, SDKs, go-live): [docs/meta-official-integration.md](docs/meta-official-integration.md)
 
 The project roadmap is governed by a simple rule: if a decision does not bring
 the simulator closer to the scenario where migrating to Meta means changing
